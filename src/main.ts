@@ -172,7 +172,7 @@ async function save(config: Config, page: Page) {
     throw new Error('moneyforward.base_url is not set')
   }
   const html = toAbsoluteUrls(
-    await page.$eval('html', (element) => element.innerHTML),
+    await page.$eval('html', (element) => element.getHTML()),
     baseUrl
   )
   fs.writeFileSync(`/data/html/${filename}.html`, html)
