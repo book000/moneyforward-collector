@@ -4,7 +4,7 @@ FROM ghcr.io/pnpm/pnpm:12.24.0-alpine AS pnpm
 # zenika/alpine-chrome のベースに含まれる Node.js は古く、pnpm が必要とする node:sqlite (Node.js 22.5+) に対応しないため、node イメージの Node.js で置き換える
 # pnpm は corepack を使わず、公式イメージ (pnpm ステージ) からコピーする
 # バージョンはプロジェクトの .node-version に合わせてパッチバージョンまで固定する
-FROM node:26.13.1-alpine AS node24
+FROM node:26.14.0-alpine AS node24
 
 FROM zenika/alpine-chrome:with-puppeteer-xvfb AS runner
 
