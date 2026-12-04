@@ -20,7 +20,7 @@ MoneyForward の入出金明細を Puppeteer で収集し、CSV、TSV、スク�
 pnpm install       # 依存関係のインストール（preinstall の only-allow で pnpm 以外は拒否される）
 pnpm start         # tsx で src/main.ts を実行
 pnpm dev           # tsx watch で src/main.ts を実行
-pnpm test          # tsx --test による node:test のテスト（`src/csv.test.ts`、`src/aggregate.test.ts`、`src/period.test.ts`、`src/html.test.ts`）
+pnpm test          # tsx --test による node:test のテスト（`src/csv.test.ts`、`src/aggregate.test.ts`、`src/period.test.ts`、`src/html.test.ts`、`src/launch-options.test.ts`、`src/login-state.test.ts`）
 pnpm lint          # prettier --check、eslint、tsc を実行
 pnpm fix           # prettier --write と eslint --fix を実行
 ```
@@ -29,7 +29,7 @@ pnpm fix           # prettier --write と eslint --fix を実行
 
 ## Structure
 
-- `src/main.ts`: アプリケーションロジックを集約した単一のエントリーポイント。ログイン、期間ごとの収集と保存、集約ファイルの生成を行う。
+- `src/main.ts`: アプリケーションロジックを集約した単一のエントリーポイント。ログイン、期間ごとの収集と保存、集約ファイルの生成を行う。出力先は環境変数 `DATA_DIR`（既定値 `/data`）の配下。
 - `src/csv.ts`: CSV / TSV のシリアライズとパース。副作用がなくテストできるように分離している。旧形式（ダブルクォート未エスケープ）のファイルは旧パーサへフォールバックする。
 - `src/csv.test.ts`: `src/csv.ts` のテスト。
 - `src/aggregate.ts`: 集約ファイルの重複除去（`dropOverlappedRows`）。日付ごとに、その日を期間に含む最新の期間ファイル（ファイル名 `YYYYMMDD - YYYYMMDD` の開始日が大きいもの）の行だけを残す。`src/main.ts` はインポート時に実行されるため、テストできるように分離している。
@@ -38,10 +38,14 @@ pnpm fix           # prettier --write と eslint --fix を実行
 - `src/period.test.ts`: `src/period.ts` のテスト。
 - `src/html.ts`: HTML の `href` と `src` の `/` で始まる属性値を絶対 URL に書き換える `toAbsoluteUrls`。`src/main.ts` はインポート時に実行されるため、テストできるように分離している。
 - `src/html.test.ts`: `src/html.ts` のテスト。
+- `src/launch-options.ts`: Puppeteer の起動オプションを組み立てる `buildLaunchOptions(env, puppeteerConfig)`。優先順位は、既定値、環境変数 `CHROMIUM_PATH` と `USER_DATA_BASE`、設定ファイルの `puppeteer` の順に高くなる。空文字の環境変数は未設定として扱い、既定の `args` は呼び出しごとに新しい配列を返す（`config.puppeteer` で `args` を指定すると既定値を置き換える）。`src/main.ts` はインポート時に実行されるため、テストできるように分離している。
+- `src/launch-options.test.ts`: `src/launch-options.ts` のテスト。
+- `src/login-state.ts`: サインインページかどうかの判定 `isSignInPage(url, hasEmailField)`。メールアドレス入力欄がある、URL のパスに `sign_in` を含む、URL を解釈できない、のいずれかなら `true`。`false` は永続化されたセッションでログイン済みであることを示し、`login()` はサインインを省略する。`src/main.ts` はインポート時に実行されるため、テストできるように分離している。
+- `src/login-state.test.ts`: `src/login-state.ts` のテスト。
 - `Dockerfile`、`compose.yaml`、`entrypoint.sh`: コンテナでの定期実行用。
 - `.github/workflows/`: Node CI（`nodejs-ci-pnpm.yml`）と Docker イメージのビルド（`docker.yml`）。どちらも `book000/templates` の再利用ワークフローを呼び出す。
 
-ロジックを `src/main.ts` に集約する方針なので、分割しない。ただし `src/csv.ts`、`src/aggregate.ts`、`src/period.ts`、`src/html.ts` のように、テストのために副作用のない処理を切り出す場合は例外とする。
+ロジックを `src/main.ts` に集約する方針なので、分割しない。ただし `src/csv.ts`、`src/aggregate.ts`、`src/period.ts`、`src/html.ts`、`src/launch-options.ts`、`src/login-state.ts` のように、テストのために副作用のない処理を切り出す場合は例外とする。
 
 ## Conventions
 
@@ -49,8 +53,8 @@ pnpm fix           # prettier --write と eslint --fix を実行
 - ログは `@book000/node-utils` の `Logger` で出力し、`console.log` は使わない。
 - `tsconfig.json` で `skipLibCheck` を有効にして型エラーを回避しない。
 - 関数とインターフェースには JSDoc を書く。
-- 設定は `CONFIG_PATH` 環境変数で指定する JSON ファイルで管理する。認証情報やプロキシ情報をコード、ログ、コミットへ含めない。
-- テストは CSV / TSV の入出力（`src/csv.ts`）、集約ロジック（`src/aggregate.ts`）、期間切り替えの判定（`src/period.ts`）、HTML の URL 書き換え（`src/html.ts`）が対象。これらを変更するときは、対応するテストファイル（`src/csv.test.ts`、`src/aggregate.test.ts`、`src/period.test.ts`、`src/html.test.ts`）にテストを追加する。ブラウザ操作は実環境で手動確認する。
+- 設定は `CONFIG_PATH` 環境変数で指定する JSON ファイルで管理する。環境変数 `DATA_DIR`、`CHROMIUM_PATH`、`USER_DATA_BASE` も読み取る。認証情報やプロキシ情報をコード、ログ、コミットへ含めない。
+- テストは CSV / TSV の入出力（`src/csv.ts`）、集約ロジック（`src/aggregate.ts`）、期間切り替えの判定（`src/period.ts`）、HTML の URL 書き換え（`src/html.ts`）、Puppeteer の起動オプション（`src/launch-options.ts`）、サインインページの判定（`src/login-state.ts`）が対象。これらを変更するときは、対応するテストファイル（`src/csv.test.ts`、`src/aggregate.test.ts`、`src/period.test.ts`、`src/html.test.ts`、`src/launch-options.test.ts`、`src/login-state.test.ts`）にテストを追加する。ブラウザ操作は実環境で手動確認する。
 - `entrypoint.sh` の `pnpm start || true` は、失敗しても定期実行を続けるための意図的な設計。
 - コミットは [Conventional Commits](https://www.conventionalcommits.org/)、ブランチは [Conventional Branch](https://conventional-branch.github.io)（`feat/...`、`fix/...`）に従う。
 - Renovate が作成した PR にコミットしない。

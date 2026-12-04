@@ -1,5 +1,6 @@
 import fs from 'node:fs'
-import puppeteer, { LaunchOptions, Page } from 'puppeteer-core'
+import path from 'node:path'
+import puppeteer, { Page } from 'puppeteer-core'
 import { ErrorReporter, Logger } from '@book000/node-utils'
 import { dropOverlappedRows, PeriodRows } from './aggregate'
 import {
@@ -9,7 +10,13 @@ import {
   serializeSpreadsheetRows,
 } from './csv'
 import { toAbsoluteUrls } from './html'
+import { buildLaunchOptions } from './launch-options'
+import { isSignInPage } from './login-state'
 import { isPeriodChanged, judgeAfterTimeout } from './period'
+
+/** 出力先のディレクトリ。環境変数 `DATA_DIR`（未設定または空文字列なら `/data`）。 */
+// eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing -- 空文字列も未設定として扱う
+const DATA_DIR = process.env.DATA_DIR || '/data'
 
 /**
  * `CONFIG_PATH` で指定する JSON 設定ファイルの形式。
@@ -31,6 +38,7 @@ interface Config {
 /**
  * MoneyForward にログインする。
  * 固定待機を挟みながらフォームへ入力して送信する。
+ * サインインページが表示されない場合（永続化したセッションが有効な場合）はログイン済みとして何もしない。
  *
  * @param config 設定
  * @param page ページ
@@ -41,6 +49,13 @@ async function login(config: Config, page: Page) {
   const url = config.moneyforward.base_url
   await page.goto(`${url}/users/sign_in`)
   await new Promise((resolve) => setTimeout(resolve, 3000))
+
+  const hasEmailField =
+    (await page.$('#sign_in_session_service_email')) !== null
+  if (!isSignInPage(page.url(), hasEmailField)) {
+    logger.info('Already logged in, skipping sign in')
+    return
+  }
 
   const mailAddress = config.moneyforward.mail_address
   const password = config.moneyforward.password
@@ -118,7 +133,7 @@ async function toTSV(page: Page) {
 }
 
 /**
- * 表示中の期間の取引明細を CSV、TSV、スクリーンショット、HTML として `/data` 配下へ保存する。
+ * 表示中の期間の取引明細を CSV、TSV、スクリーンショット、HTML として `DATA_DIR` 配下へ保存する。
  * ファイル名は `YYYYMMDD - YYYYMMDD`（表示期間の開始日と終了日）。
  *
  * @param config 設定
@@ -149,22 +164,22 @@ async function save(config: Config, page: Page) {
     .padStart(2, '0')}${endDate.getDate().toString().padStart(2, '0')}`
   const csv = await toCSV(page)
   if (csv) {
-    fs.writeFileSync(`/data/csv/${filename}.csv`, csv)
+    fs.writeFileSync(path.join(DATA_DIR, 'csv', `${filename}.csv`), csv)
     fs.writeFileSync(
-      `/data/spreadsheet/csv/${filename}.csv`,
+      path.join(DATA_DIR, 'spreadsheet', 'csv', `${filename}.csv`),
       serializeSpreadsheetRows(parseRows(csv, ','), ',', 3)
     )
   }
   const tsv = await toTSV(page)
   if (tsv) {
-    fs.writeFileSync(`/data/tsv/${filename}.tsv`, tsv)
+    fs.writeFileSync(path.join(DATA_DIR, 'tsv', `${filename}.tsv`), tsv)
     fs.writeFileSync(
-      `/data/spreadsheet/tsv/${filename}.tsv`,
+      path.join(DATA_DIR, 'spreadsheet', 'tsv', `${filename}.tsv`),
       serializeSpreadsheetRows(parseRows(tsv, '\t'), '\t', 3)
     )
   }
   await page.screenshot({
-    path: `/data/screenshot/${filename}.png`,
+    path: path.join(DATA_DIR, 'screenshot', `${filename}.png`),
     fullPage: true,
   })
   const baseUrl = config.moneyforward.base_url
@@ -175,7 +190,7 @@ async function save(config: Config, page: Page) {
     await page.$eval('html', (element) => element.getHTML()),
     baseUrl
   )
-  fs.writeFileSync(`/data/html/${filename}.html`, html)
+  fs.writeFileSync(path.join(DATA_DIR, 'html', `${filename}.html`), html)
 }
 
 /** 前の期間へ移動した後、期間の見出しが切り替わるのを待つ上限（ミリ秒）。 */
@@ -383,49 +398,44 @@ function saveAll(
   )
 }
 
-/** 収集済みの CSV を集約して `/data/all.csv` へ保存する。 */
+/** 収集済みの CSV を集約して `DATA_DIR` 直下の `all.csv` へ保存する。 */
 function saveAllCsv() {
   const logger = Logger.configure('saveAllCsv')
   logger.info('saveAllCsv()')
   saveAll(
-    '/data/csv/',
+    path.join(DATA_DIR, 'csv'),
     '.csv',
     ',',
-    '/data/all.csv',
-    '/data/spreadsheet/all.csv'
+    path.join(DATA_DIR, 'all.csv'),
+    path.join(DATA_DIR, 'spreadsheet', 'all.csv')
   )
 }
 
-/** 収集済みの TSV を集約して `/data/all.tsv` へ保存する。 */
+/** 収集済みの TSV を集約して `DATA_DIR` 直下の `all.tsv` へ保存する。 */
 function saveAllTsv() {
   const logger = Logger.configure('saveAllTsv')
   logger.info('saveAllTsv()')
   saveAll(
-    '/data/tsv/',
+    path.join(DATA_DIR, 'tsv'),
     '.tsv',
     '\t',
-    '/data/all.tsv',
-    '/data/spreadsheet/all.tsv'
+    path.join(DATA_DIR, 'all.tsv'),
+    path.join(DATA_DIR, 'spreadsheet', 'all.tsv')
   )
 }
 
-/** 出力先ディレクトリが存在しなければ作成する。 */
+/** 出力先ディレクトリを、`DATA_DIR` 自体を含めて存在しなければ作成する。 */
 function mkdirs() {
   const directories = [
-    '/data/csv',
-    '/data/tsv',
-    '/data/screenshot',
-    '/data/html',
-    '/data/spreadsheet',
-    '/data/spreadsheet/csv',
-    '/data/spreadsheet/tsv',
+    'csv',
+    'tsv',
+    'screenshot',
+    'html',
+    path.join('spreadsheet', 'csv'),
+    path.join('spreadsheet', 'tsv'),
   ]
   for (const directory of directories) {
-    if (fs.existsSync(directory)) {
-      continue
-    }
-
-    fs.mkdirSync(directory)
+    fs.mkdirSync(path.join(DATA_DIR, directory), { recursive: true })
   }
 }
 
@@ -443,21 +453,7 @@ async function main() {
 
   mkdirs()
 
-  const puppeteerOptions: LaunchOptions = {
-    headless: true,
-    slowMo: 100,
-    executablePath: '/usr/bin/chromium-browser',
-    args: [
-      '--no-sandbox',
-      '--disable-setuid-sandbox',
-      '--disable-dev-shm-usage',
-      '--disable-accelerated-2d-canvas',
-      '--no-first-run',
-      '--no-zygote',
-      '--disable-gpu',
-    ],
-    ...config.puppeteer,
-  }
+  const puppeteerOptions = buildLaunchOptions(process.env, config.puppeteer)
 
   if (config.proxy?.server) {
     puppeteerOptions.args?.push('--proxy-server=' + config.proxy.server)
