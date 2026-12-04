@@ -4,7 +4,7 @@ MoneyForward の入出金明細を Puppeteer で自動収集し、CSV、TSV、�
 
 ## 動作の概要
 
-1. 設定ファイルの認証情報で MoneyForward にログインする。
+1. 設定ファイルの認証情報で MoneyForward にログインする。`USER_DATA_BASE` で永続化したセッションが有効で、サインインページが表示されない場合は、ログイン済みとして入力を省略する。
 2. 家計簿（`/cf`）の画面を開き、最古の期間に到達するまで前の期間へ遡りながら、期間ごとに明細を保存する。前の期間ボタンが無効になるか、ボタンが有効なまま 30 秒以内に期間の見出しが切り替わらない場合は、最古の期間に到達したとして正常に終了する。見出しが `Loading...` の間は切り替え中として待ち、30 秒以内に切り替わらない場合は、収集失敗として扱う。
 3. 保存済みの CSV と TSV を集約して `all.csv` と `all.tsv` を作る。
 
@@ -13,7 +13,7 @@ Docker コンテナでは、`entrypoint.sh` が上記の処理を 1 時間ごと
 ## 必要なもの
 
 - Docker（推奨）。ブラウザ自動化に Chromium を使うため、`Dockerfile` は `zenika/alpine-chrome:with-puppeteer-xvfb` をベースにしている。
-- Docker を使わず直接実行する場合は、Node.js（バージョンは `.node-version` を参照）、pnpm、`/usr/bin/chromium-browser` にある Chromium、書き込み可能な `/data` ディレクトリが必要。
+- Docker を使わず直接実行する場合は、Node.js（バージョンは `.node-version` を参照）、pnpm、Chromium（既定は `/usr/bin/chromium-browser`。`CHROMIUM_PATH` で変更できる）、書き込み可能な出力先ディレクトリ（既定は `/data`。`DATA_DIR` で変更できる）が必要。
 
 ## セットアップと実行
 
@@ -58,15 +58,20 @@ docker compose up --build
 
 ### 環境変数
 
-`Dockerfile` が設定する環境変数のうち、アプリケーションのコードが直接参照するのは `CONFIG_PATH` です（未設定時は実行ディレクトリの `config.json`）。
+`Dockerfile` が設定する環境変数のうち、アプリケーションのコードが参照するのは `CONFIG_PATH`、`CHROMIUM_PATH`、`USER_DATA_BASE` です。`DATA_DIR` は `Dockerfile` では設定せず、未設定のとき `/data` を使います。空文字列の `CHROMIUM_PATH`、`USER_DATA_BASE`、`DATA_DIR` は未設定として扱います。
 
 | 変数 | 説明 |
 | --- | --- |
-| `CONFIG_PATH` | 設定ファイルのパス。`Dockerfile` では `/data/config.json` |
+| `CONFIG_PATH` | 設定ファイルのパス。`Dockerfile` では `/data/config.json`。未設定時は実行ディレクトリの `config.json` |
+| `CHROMIUM_PATH` | Chromium の実行ファイルのパス。`Dockerfile` では `/usr/bin/chromium-browser`。未設定時も `/usr/bin/chromium-browser` |
+| `USER_DATA_BASE` | Chromium のユーザーデータ（プロファイル）のディレクトリ。`Dockerfile` では `/data/userdata`。設定するとログイン済みセッションの Cookie が保存され、次回以降の実行でログインを省略できる。未設定時は実行ごとの一時ディレクトリを使う |
+| `DATA_DIR` | 出力先のディレクトリ。存在しなければ作成する。未設定時は `/data`。`CONFIG_PATH`、`LOG_DIR`、`USER_DATA_BASE` はこの値から導出されず、個別に指定する |
 | `LOG_DIR` | `@book000/node-utils` のログ出力先。`Dockerfile` では `/data/logs/` |
 | `SENTRY_DSN` | 設定すると、エラーが GlitchTip（Sentry 互換）へ送信される。未設定なら送信しない |
 
 `SENTRY_DSN` と一緒に、`@book000/node-utils` が読むオプションの環境変数（`SENTRY_ENVIRONMENT`、`SENTRY_LOG_LEVEL`）も使えます。
+
+`USER_DATA_BASE` を設定した場合、Chromium の異常終了で残ったロックなどが原因で次回の起動に失敗することがあります。その場合は、`USER_DATA_BASE` のディレクトリ（`Dockerfile` では `/data/userdata`）を削除してください。保存済みのセッションは失われ、次回の実行で再ログインします。`USER_DATA_BASE` を外した後も、このディレクトリの Cookie は残るため、不要なら手動で削除してください。
 
 ### ローカルで直接実行する
 
@@ -76,11 +81,11 @@ pnpm start   # 1 回だけ収集する
 pnpm dev     # ファイル変更を監視して再実行する
 ```
 
-出力先は `/data` 固定です（環境変数では変更できません）。
+出力先は既定で `/data` です。書き込めない場合は、環境変数 `DATA_DIR` で変更してください（例: `DATA_DIR=./data CONFIG_PATH=./data/config.json pnpm start`）。
 
 ## 出力
 
-出力先はすべて `/data` 配下です。ディレクトリは自動で作成されます。
+出力先はすべて `DATA_DIR`（未設定時は `/data`）の配下です。ディレクトリは `DATA_DIR` 自体を含めて自動で作成されます。以下の表は `DATA_DIR` が未設定の場合のパスで、設定した場合は `/data` をその値に読み替えます。
 
 | パス | 内容 |
 | --- | --- |
@@ -106,7 +111,7 @@ pnpm dev     # ファイル変更を監視して再実行する
 ```bash
 pnpm lint   # prettier、eslint、tsc
 pnpm fix    # prettier と eslint の自動修正
-pnpm test   # CSV / TSV のシリアライズとパース、集約時の重複除去のテスト
+pnpm test   # CSV / TSV のシリアライズとパース、集約時の重複除去、期間切り替えの判定、起動オプションの組み立て、サインインページの判定のテスト
 ```
 
 開発時の指針は [AGENTS.md](AGENTS.md) を参照してください。
