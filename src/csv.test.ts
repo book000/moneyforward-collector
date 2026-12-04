@@ -61,7 +61,9 @@ describe('serializeRows / parseRowsStrict', () => {
 describe('parseRows', () => {
   it('ダブルクォートが未エスケープの旧形式ファイルは旧パーサへフォールバックする', () => {
     const legacy = '"日付","内容"\n"2021/01/01","A"B"\n'
-    assert.throws(() => parseRowsStrict(legacy, ','))
+    assert.throws(() => parseRowsStrict(legacy, ','), {
+      code: 'CSV_INVALID_CLOSING_QUOTE',
+    })
 
     let fallbackCalled = false
     const rows = parseRows(legacy, ',', () => {
@@ -100,6 +102,10 @@ describe('parseRowsLegacy', () => {
       ['a', 'b'],
       ['c', ''],
     ])
+  })
+
+  it('セル内の " は、前後の引用符だけを取り除いて変換しない', () => {
+    assert.deepEqual(parseRowsLegacy('"A""B","C"D"\n', ','), [['A""B', 'C"D']])
   })
 })
 
@@ -142,9 +148,22 @@ describe('serializeSpreadsheetRows', () => {
         ['x', 'y', 'z', '-123'],
       ])
       assert.deepEqual(rows, original)
+    })
+
+    it(`${delimiter === ',' ? 'CSV' : 'TSV'}: 金額列は桁区切りと小数を含む数値だけをそのまま保つ`, () => {
+      const safe = parseRowsStrict(
+        serializeSpreadsheetRows(
+          [['+1,234.50'], ['1234'], ['-1,23'], ['-abc'], ['abc']].map(
+            (cell) => ['x', 'y', 'z', ...cell]
+          ),
+          delimiter,
+          3
+        ),
+        delimiter
+      )
       assert.deepEqual(
-        parseRowsStrict(serializeRows(rows, delimiter), delimiter),
-        original
+        safe.map((row) => row[3]),
+        ['+1,234.50', '1234', "'-1,23", "'-abc", 'abc']
       )
     })
   }
