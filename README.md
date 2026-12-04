@@ -111,7 +111,7 @@ pnpm dev     # ファイル変更を監視して再実行する
 ```bash
 pnpm lint   # prettier、eslint、tsc
 pnpm fix    # prettier と eslint の自動修正
-pnpm test   # CSV / TSV のシリアライズとパース、集約時の重複除去、期間切り替えの判定、起動オプションの組み立て、サインインページの判定のテスト
+pnpm test   # CSV / TSV のシリアライズとパース、集約時の重複除去、期間切り替えの判定、起動オプションの組み立て、サインインページの判定、収集と保存と集約（偽のページと仮想時計を使い、ブラウザなしで実行）のテスト
 ```
 
 開発時の指針は [AGENTS.md](AGENTS.md) を参照してください。

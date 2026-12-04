@@ -101,6 +101,20 @@ describe('dropOverlappedRows', () => {
     ])
   })
 
+  it('新しい期間の開始日ちょうどの行は捨て、開始日より前の行は残る', () => {
+    const periods: PeriodRows[] = [
+      {
+        start: '20240101',
+        end: '20240229',
+        rows: [row('2024/01/14', '開始日の前'), row('2024/01/15', '開始日')],
+      },
+      { start: '20240115', end: '20240129', rows: [] },
+    ]
+    assert.deepEqual(dropOverlappedRows(periods), [
+      row('2024/01/14', '開始日の前'),
+    ])
+  })
+
   it('入力配列を変更しない', () => {
     const periods: PeriodRows[] = [
       { start: '20240201', end: '20240229', rows: [row('2024/02/02', 'C')] },

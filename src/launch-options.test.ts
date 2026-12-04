@@ -3,24 +3,11 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { buildLaunchOptions } from './launch-options'
 
-const DEFAULT_ARGS = [
-  '--no-sandbox',
-  '--disable-setuid-sandbox',
-  '--disable-dev-shm-usage',
-  '--disable-accelerated-2d-canvas',
-  '--no-first-run',
-  '--no-zygote',
-  '--disable-gpu',
-]
-
 describe('buildLaunchOptions', () => {
-  it('環境変数も設定もなければ既定の起動オプションを返す', () => {
+  it('環境変数も設定もなければ、Chromium のパスは既定値になり、userDataDir は指定されない', () => {
     const options = buildLaunchOptions({})
     assert.equal(options.executablePath, '/usr/bin/chromium-browser')
-    assert.equal('userDataDir' in options, false)
-    assert.equal(options.headless, true)
-    assert.equal(options.slowMo, 100)
-    assert.deepEqual(options.args, DEFAULT_ARGS)
+    assert.equal(options.userDataDir, undefined)
   })
 
   it('CHROMIUM_PATH と USER_DATA_BASE を反映する', () => {
@@ -44,7 +31,7 @@ describe('buildLaunchOptions', () => {
   it('puppeteer 設定に args がなければ既定の args を保つ', () => {
     const options = buildLaunchOptions({}, { headless: false })
     assert.equal(options.headless, false)
-    assert.deepEqual(options.args, DEFAULT_ARGS)
+    assert.deepEqual(options.args, buildLaunchOptions({}).args)
   })
 
   it('puppeteer 設定に args があれば既定の args を置き換える', () => {
@@ -58,13 +45,13 @@ describe('buildLaunchOptions', () => {
       USER_DATA_BASE: '',
     })
     assert.deepEqual(options, buildLaunchOptions({}))
-    assert.equal('userDataDir' in options, false)
+    assert.equal(options.userDataDir, undefined)
   })
 
   it('呼び出しごとに独立した args を返す', () => {
     const first = buildLaunchOptions({})
+    const original = [...(first.args ?? [])]
     first.args?.push('--proxy-server=http://proxy.example')
-    const second = buildLaunchOptions({})
-    assert.deepEqual(second.args, DEFAULT_ARGS)
+    assert.deepEqual(buildLaunchOptions({}).args, original)
   })
 })

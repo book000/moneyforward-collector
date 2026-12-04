@@ -20,7 +20,7 @@ MoneyForward の入出金明細を Puppeteer で収集し、CSV、TSV、スク�
 pnpm install       # 依存関係のインストール（preinstall の only-allow で pnpm 以外は拒否される）
 pnpm start         # tsx で src/main.ts を実行
 pnpm dev           # tsx watch で src/main.ts を実行
-pnpm test          # tsx --test による node:test のテスト（`src/csv.test.ts`、`src/aggregate.test.ts`、`src/period.test.ts`、`src/html.test.ts`、`src/launch-options.test.ts`、`src/login-state.test.ts`）
+pnpm test          # tsx --test による node:test のテスト（`src/csv.test.ts`、`src/aggregate.test.ts`、`src/period.test.ts`、`src/html.test.ts`、`src/launch-options.test.ts`、`src/login-state.test.ts`、`src/collect.test.ts`、`src/save-all.test.ts`）
 pnpm lint          # prettier --check、eslint、tsc を実行
 pnpm fix           # prettier --write と eslint --fix を実行
 ```
@@ -29,7 +29,7 @@ pnpm fix           # prettier --write と eslint --fix を実行
 
 ## Structure
 
-- `src/main.ts`: アプリケーションロジックを集約した単一のエントリーポイント。ログイン、期間ごとの収集と保存、集約ファイルの生成を行う。出力先は環境変数 `DATA_DIR`（既定値 `/data`）の配下。
+- `src/main.ts`: エントリーポイント。環境変数 `DATA_DIR`（既定値 `/data`）と `CONFIG_PATH` を読み取り、ブラウザを起動して `login()` を実行し、`src/collect.ts` の関数を `{ dataDir: DATA_DIR }` で呼び出して収集と集約ファイルの生成を行う。
 - `src/csv.ts`: CSV / TSV のシリアライズとパース。副作用がなくテストできるように分離している。旧形式（ダブルクォート未エスケープ）のファイルは旧パーサへフォールバックする。
 - `src/csv.test.ts`: `src/csv.ts` のテスト。
 - `src/aggregate.ts`: 集約ファイルの重複除去（`dropOverlappedRows`）。日付ごとに、その日を期間に含む最新の期間ファイル（ファイル名 `YYYYMMDD - YYYYMMDD` の開始日が大きいもの）の行だけを残す。`src/main.ts` はインポート時に実行されるため、テストできるように分離している。
@@ -42,10 +42,14 @@ pnpm fix           # prettier --write と eslint --fix を実行
 - `src/launch-options.test.ts`: `src/launch-options.ts` のテスト。
 - `src/login-state.ts`: サインインページかどうかの判定 `isSignInPage(url, hasEmailField)`。メールアドレス入力欄がある、URL のパスに `sign_in` を含む、URL を解釈できない、のいずれかなら `true`。`false` は永続化されたセッションでログイン済みであることを示し、`login()` はサインインを省略する。`src/main.ts` はインポート時に実行されるため、テストできるように分離している。
 - `src/login-state.test.ts`: `src/login-state.ts` のテスト。
+- `src/collect.ts`: 期間ごとの収集と保存、集約ファイルの生成。`Config`、`CollectorElement`、`CollectorPage`（Puppeteer の `Page` を代入できる最小限のページのインターフェース）、`Clock` と `realClock`（待機と現在時刻。テストでは仮想時計に差し替える）、`CollectOptions`（`{ dataDir, clock? }`）、`save`、`cf`、`getYear`、`saveAll`、`saveAllCsv`、`saveAllTsv`、`mkdirs` を公開する。環境変数を読み取らず、インポート時の副作用もない。
+- `src/collect.test.ts`: `src/collect.ts` の `mkdirs`、`save`、`cf` のテスト。偽のページ（`CollectorPage`）と仮想時計を使う。
+- `src/save-all.test.ts`: `src/collect.ts` の `getYear`、`saveAllCsv`、`saveAllTsv` のテスト。年またぎ、期間が重なる行の除去、スキップするファイル、旧形式のファイルへのフォールバック（ログにセルの値を含めないこと）を確認する。
+- `src/test-utils.ts`: テスト用のヘルパー（一時ディレクトリ、`Logger.configure` のモック、仮想時計）。テストファイルではない。
 - `Dockerfile`、`compose.yaml`、`entrypoint.sh`: コンテナでの定期実行用。
 - `.github/workflows/`: Node CI（`nodejs-ci-pnpm.yml`）と Docker イメージのビルド（`docker.yml`）。どちらも `book000/templates` の再利用ワークフローを呼び出す。
 
-ロジックを `src/main.ts` に集約する方針なので、分割しない。ただし `src/csv.ts`、`src/aggregate.ts`、`src/period.ts`、`src/html.ts`、`src/launch-options.ts`、`src/login-state.ts` のように、テストのために副作用のない処理を切り出す場合は例外とする。
+`src/main.ts` はインポート時に実行されるためテストできない。テストが必要な処理は、`src/collect.ts`、`src/csv.ts`、`src/aggregate.ts`、`src/period.ts`、`src/html.ts`、`src/launch-options.ts`、`src/login-state.ts` のように、副作用のないモジュールへ切り出す。
 
 ## Conventions
 
@@ -54,7 +58,7 @@ pnpm fix           # prettier --write と eslint --fix を実行
 - `tsconfig.json` で `skipLibCheck` を有効にして型エラーを回避しない。
 - 関数とインターフェースには JSDoc を書く。
 - 設定は `CONFIG_PATH` 環境変数で指定する JSON ファイルで管理する。環境変数 `DATA_DIR`、`CHROMIUM_PATH`、`USER_DATA_BASE` も読み取る。認証情報やプロキシ情報をコード、ログ、コミットへ含めない。
-- テストは CSV / TSV の入出力（`src/csv.ts`）、集約ロジック（`src/aggregate.ts`）、期間切り替えの判定（`src/period.ts`）、HTML の URL 書き換え（`src/html.ts`）、Puppeteer の起動オプション（`src/launch-options.ts`）、サインインページの判定（`src/login-state.ts`）が対象。これらを変更するときは、対応するテストファイル（`src/csv.test.ts`、`src/aggregate.test.ts`、`src/period.test.ts`、`src/html.test.ts`、`src/launch-options.test.ts`、`src/login-state.test.ts`）にテストを追加する。ブラウザ操作は実環境で手動確認する。
+- テストは CSV / TSV の入出力（`src/csv.ts`）、集約ロジック（`src/aggregate.ts`）、期間切り替えの判定（`src/period.ts`）、HTML の URL 書き換え（`src/html.ts`）、Puppeteer の起動オプション（`src/launch-options.ts`）、サインインページの判定（`src/login-state.ts`）、ページ操作を除く収集と保存（`src/collect.ts` の `save`、`cf`、`saveAll`）が対象。これらを変更するときは、対応するテストファイル（`src/csv.test.ts`、`src/aggregate.test.ts`、`src/period.test.ts`、`src/html.test.ts`、`src/launch-options.test.ts`、`src/login-state.test.ts`、`src/collect.test.ts`、`src/save-all.test.ts`）にテストを追加する。`src/collect.ts` のテストは偽のページを使うため、実際の MoneyForward の画面に対するブラウザ操作は実環境で手動確認する。
 - `entrypoint.sh` の `pnpm start || true` は、失敗しても定期実行を続けるための意図的な設計。
 - コミットは [Conventional Commits](https://www.conventionalcommits.org/)、ブランチは [Conventional Branch](https://conventional-branch.github.io)（`feat/...`、`fix/...`）に従う。
 - Renovate が作成した PR にコミットしない。

@@ -58,6 +58,17 @@ describe('toAbsoluteUrls', () => {
     )
   })
 
+  it('// で始まる値があり baseUrl が URL として不正なら例外を投げる', () => {
+    assert.throws(
+      () => toAbsoluteUrls('<script src="//cdn.example/a.js"></script>', 'x'),
+      { name: 'TypeError', code: 'ERR_INVALID_URL' }
+    )
+  })
+
+  it('// で始まる値がなければ、baseUrl が URL として不正でも例外を投げない', () => {
+    assert.equal(toAbsoluteUrls('<a href="/cf">', 'x'), '<a href="x/cf">')
+  })
+
   it('複数の href と src をすべて書き換える', () => {
     assert.equal(
       toAbsoluteUrls(

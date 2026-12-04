@@ -11,6 +11,13 @@ describe('isSignInPage', () => {
     )
   })
 
+  it('クエリ文字列付きのサインインページの URL なら入力欄がなくても真', () => {
+    assert.equal(
+      isSignInPage('https://moneyforward.com/users/sign_in?from=cf', false),
+      true
+    )
+  })
+
   it('メールアドレス入力欄があれば URL によらず真', () => {
     assert.equal(isSignInPage('https://moneyforward.com/', true), true)
   })

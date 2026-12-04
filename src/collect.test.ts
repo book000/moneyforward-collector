@@ -1,0 +1,513 @@
+/* eslint-disable @typescript-eslint/no-floating-promises -- node:test の describe/it は戻り値を待つ必要がない */
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
+import { describe, it } from 'node:test'
+import {
+  cf,
+  CollectorElement,
+  CollectorPage,
+  Config,
+  mkdirs,
+  save,
+} from './collect'
+import { createTempDir, createVirtualClock, mockLogger } from './test-utils'
+
+/** フェイクのページが表現する 1 つの期間。 */
+interface FakePeriod {
+  heading: string
+  /** 明細テーブルの行。テーブルがない画面は null */
+  rows: string[][] | null
+  html: string
+}
+
+/** 前の期間ボタンを押したときのフェイクの振る舞い。 */
+interface FakeBehavior {
+  /** 最古の期間で、ボタンを無効にするか有効のままにするか */
+  atOldest: 'disabled' | 'enabled'
+  /** 切り替え後、見出しが `Loading...` を返す回数 */
+  delayReads?: number
+  /** ボタンを押した後、見出しが戻らなくなる状態 */
+  stuckAfterClick?: 'loading' | 'null'
+}
+
+const CONFIG: Config = {
+  moneyforward: {
+    base_url: 'https://moneyforward.example',
+    mail_address: 'user@example.invalid',
+    password: 'dummy-password',
+  },
+}
+
+const HEADER_ROW = [
+  '',
+  '日付',
+  '内容',
+  '金額',
+  '保有金融機関',
+  '大項目',
+  '中項目',
+  'メモ',
+]
+
+/**
+ * フェイクの要素を作る。
+ *
+ * @param properties ブラウザ側の関数へ渡す要素の中身
+ * @param children `$$` が返す子要素
+ * @param onClick クリックされたときの処理
+ * @returns 要素
+ */
+function element(
+  properties: Record<string, unknown>,
+  children: CollectorElement[] = [],
+  onClick: () => void = () => {
+    throw new Error('click() is not expected on this element')
+  }
+): CollectorElement {
+  return {
+    $$: () => Promise.resolve(children),
+    evaluate: (fn) => Promise.resolve(fn(properties)),
+    click: () => {
+      onClick()
+      return Promise.resolve()
+    },
+  }
+}
+
+/**
+ * 家計簿の画面を模したフェイクのページ。
+ * 前の期間ボタンを押すと、`periods` の次の要素（より古い期間）へ移る。
+ */
+class FakePage implements CollectorPage {
+  readonly gotoUrls: string[] = []
+  readonly screenshotNames: string[] = []
+  clickCount = 0
+  private index = 0
+  private loadingReads = 0
+  private stuck: 'none' | 'loading' | 'null' = 'none'
+
+  constructor(
+    private readonly periods: FakePeriod[],
+    private readonly behavior: FakeBehavior
+  ) {}
+
+  private get period() {
+    return this.periods[this.index]
+  }
+
+  private heading(): string | null {
+    if (this.stuck === 'loading') {
+      return 'Loading...'
+    }
+    if (this.stuck === 'null') {
+      return null
+    }
+    if (this.loadingReads > 0) {
+      this.loadingReads--
+      return 'Loading...'
+    }
+    return this.period.heading
+  }
+
+  private isPreviousDisabled() {
+    return (
+      this.behavior.atOldest === 'disabled' &&
+      this.index === this.periods.length - 1
+    )
+  }
+
+  private clickPrevious() {
+    this.clickCount++
+    if (this.behavior.stuckAfterClick) {
+      this.stuck = this.behavior.stuckAfterClick
+      return
+    }
+    if (this.index >= this.periods.length - 1) {
+      return
+    }
+    this.index++
+    this.loadingReads = this.behavior.delayReads ?? 0
+  }
+
+  private previousButton() {
+    return element(
+      { scrollIntoView: () => undefined },
+      [],
+      this.clickPrevious.bind(this)
+    )
+  }
+
+  goto(url: string) {
+    this.gotoUrls.push(url)
+    return Promise.resolve()
+  }
+
+  $(selector: string) {
+    if (selector === 'table#cf-detail-table') {
+      const rows = this.period.rows
+      if (rows === null) {
+        return Promise.resolve(null)
+      }
+      const trs = rows.map((cells) =>
+        element(
+          {},
+          cells.map((textContent) => element({ textContent }))
+        )
+      )
+      return Promise.resolve(element({}, trs))
+    }
+    if (selector === 'button.fc-button-prev') {
+      return Promise.resolve(this.previousButton())
+    }
+    throw new Error(`Unexpected selector: ${selector}`)
+  }
+
+  $eval<R>(selector: string, fn: (element: never) => R): Promise<R> {
+    const run = fn as (properties: unknown) => R
+    switch (selector) {
+      case '.fc-header-title h2': {
+        return Promise.resolve(run({ textContent: this.heading() }))
+      }
+      case 'html': {
+        return Promise.resolve(run({ getHTML: () => this.period.html }))
+      }
+      case 'button.fc-button-prev': {
+        return Promise.resolve(
+          run({
+            disabled: this.isPreviousDisabled(),
+            getAttribute: () => null,
+            classList: { contains: () => false },
+          })
+        )
+      }
+      default: {
+        throw new Error(`Unexpected selector: ${selector}`)
+      }
+    }
+  }
+
+  waitForSelector(selector: string) {
+    if (selector === 'button.fc-button-prev') {
+      return Promise.resolve(this.previousButton())
+    }
+    throw new Error(`Unexpected selector: ${selector}`)
+  }
+
+  screenshot(options: { path: `${string}.png` }) {
+    this.screenshotNames.push(path.basename(options.path))
+    fs.writeFileSync(options.path, 'png')
+    return Promise.resolve()
+  }
+}
+
+/**
+ * 明細が 1 行だけの期間を作る。
+ *
+ * @param heading 見出し
+ * @param content 内容（期間の判別に使う）
+ * @returns 期間
+ */
+function period(heading: string, content: string): FakePeriod {
+  return {
+    heading,
+    rows: [
+      HEADER_ROW,
+      ['', '12/10(木)', content, '-1,000', '銀行', '', '', ''],
+    ],
+    html: '<html></html>',
+  }
+}
+
+const RECENT = period('2025/11/17 - 2025/12/14', '最新')
+const MIDDLE = period('2025/10/20 - 2025/11/16', '中間')
+const OLDEST = period('2025/09/22 - 2025/10/19', '最古')
+
+const ALL_CSV_FILES = [
+  '20250922 - 20251019.csv',
+  '20251020 - 20251116.csv',
+  '20251117 - 20251214.csv',
+]
+
+const ALL_SCREENSHOTS = [
+  '20251117 - 20251214.png',
+  '20251020 - 20251116.png',
+  '20250922 - 20251019.png',
+]
+
+/**
+ * ディレクトリ内のファイル名を、順序が環境に依存しないよう昇順で返す。
+ *
+ * @param directory ディレクトリ
+ * @returns ファイル名
+ */
+function listFiles(directory: string) {
+  return fs.readdirSync(directory).toSorted((a, b) => a.localeCompare(b))
+}
+
+describe('mkdirs', () => {
+  it('出力先と、その配下の保存先ディレクトリを作る', (t) => {
+    const dataDir = path.join(createTempDir(t), 'nested', 'data')
+    mkdirs(dataDir)
+    for (const directory of [
+      'csv',
+      'tsv',
+      'screenshot',
+      'html',
+      path.join('spreadsheet', 'csv'),
+      path.join('spreadsheet', 'tsv'),
+    ]) {
+      assert.ok(
+        fs.statSync(path.join(dataDir, directory)).isDirectory(),
+        directory
+      )
+    }
+  })
+})
+
+describe('save', () => {
+  it('表示期間のファイル名で、6 種類の出力を保存する', async (t) => {
+    mockLogger(t)
+    const dataDir = createTempDir(t)
+    mkdirs(dataDir)
+    const page = new FakePage(
+      [
+        {
+          heading: '2025/11/17 - 2025/12/14',
+          rows: [
+            HEADER_ROW,
+            [
+              '',
+              '12/10(木)',
+              '=SUM(A1)',
+              '-1,234',
+              '銀行A',
+              '食費',
+              '外食',
+              '行1\n行2',
+            ],
+          ],
+          html: '<html></html>',
+        },
+      ],
+      { atOldest: 'disabled' }
+    )
+
+    await save(CONFIG, page, { dataDir })
+
+    const name = '20251117 - 20251214'
+    const header =
+      '"","日付","内容","金額","保有金融機関","大項目","中項目","メモ"'
+    const row = (content: string, delimiter: string) =>
+      [
+        '""',
+        '"12/10(木)"',
+        content,
+        '"-1,234"',
+        '"銀行A"',
+        '"食費"',
+        '"外食"',
+        String.raw`"行1\n行2"`,
+      ].join(delimiter)
+    const read = (...segments: string[]) =>
+      fs.readFileSync(path.join(dataDir, ...segments), 'utf8')
+
+    assert.equal(
+      read('csv', `${name}.csv`),
+      `${header}\n${row('"=SUM(A1)"', ',')}\n`
+    )
+    assert.equal(
+      read('tsv', `${name}.tsv`),
+      `${header.replaceAll(',', '\t')}\n${row('"=SUM(A1)"', '\t')}\n`
+    )
+    assert.equal(
+      read('spreadsheet', 'csv', `${name}.csv`),
+      `${header}\n${row(`"'=SUM(A1)"`, ',')}\n`
+    )
+    assert.equal(
+      read('spreadsheet', 'tsv', `${name}.tsv`),
+      `${header.replaceAll(',', '\t')}\n${row(`"'=SUM(A1)"`, '\t')}\n`
+    )
+    assert.deepEqual(page.screenshotNames, [`${name}.png`])
+    assert.ok(fs.existsSync(path.join(dataDir, 'screenshot', `${name}.png`)))
+    assert.ok(fs.existsSync(path.join(dataDir, 'html', `${name}.html`)))
+  })
+
+  it('保存する HTML の href と src を絶対 URL にする', async (t) => {
+    mockLogger(t)
+    const dataDir = createTempDir(t)
+    mkdirs(dataDir)
+    const page = new FakePage(
+      [
+        {
+          ...RECENT,
+          html: '<html><a href="/cf">家計簿</a><img src="//cdn.example/a.png"><a href="#top"></a></html>',
+        },
+      ],
+      { atOldest: 'disabled' }
+    )
+
+    await save(CONFIG, page, { dataDir })
+
+    assert.equal(
+      fs.readFileSync(
+        path.join(dataDir, 'html', '20251117 - 20251214.html'),
+        'utf8'
+      ),
+      '<html><a href="https://moneyforward.example/cf">家計簿</a><img src="https://cdn.example/a.png"><a href="#top"></a></html>'
+    )
+  })
+
+  it('明細テーブルがなければ CSV と TSV を書かず、スクリーンショットと HTML は書く', async (t) => {
+    mockLogger(t)
+    const dataDir = createTempDir(t)
+    mkdirs(dataDir)
+    const page = new FakePage([{ ...RECENT, rows: null }], {
+      atOldest: 'disabled',
+    })
+
+    await save(CONFIG, page, { dataDir })
+
+    for (const directory of [
+      'csv',
+      'tsv',
+      path.join('spreadsheet', 'csv'),
+      path.join('spreadsheet', 'tsv'),
+    ]) {
+      assert.deepEqual(fs.readdirSync(path.join(dataDir, directory)), [])
+    }
+    assert.deepEqual(fs.readdirSync(path.join(dataDir, 'screenshot')), [
+      '20251117 - 20251214.png',
+    ])
+    assert.deepEqual(fs.readdirSync(path.join(dataDir, 'html')), [
+      '20251117 - 20251214.html',
+    ])
+  })
+
+  it('見出しが空なら何も保存しない', async (t) => {
+    mockLogger(t)
+    const dataDir = createTempDir(t)
+    mkdirs(dataDir)
+    const page = new FakePage([{ ...RECENT, heading: '' }], {
+      atOldest: 'disabled',
+    })
+
+    await save(CONFIG, page, { dataDir })
+
+    assert.deepEqual(page.screenshotNames, [])
+    for (const directory of ['csv', 'tsv', 'screenshot', 'html']) {
+      assert.deepEqual(fs.readdirSync(path.join(dataDir, directory)), [])
+    }
+  })
+
+  it('base_url が未設定なら、HTML を保存せずに例外を投げる', async (t) => {
+    mockLogger(t)
+    const dataDir = createTempDir(t)
+    mkdirs(dataDir)
+    const page = new FakePage([RECENT], { atOldest: 'disabled' })
+
+    await assert.rejects(
+      save({ moneyforward: { mail_address: 'a', password: 'b' } }, page, {
+        dataDir,
+      }),
+      { message: 'moneyforward.base_url is not set' }
+    )
+    assert.deepEqual(fs.readdirSync(path.join(dataDir, 'html')), [])
+  })
+})
+
+describe('cf', () => {
+  /**
+   * 3 期間のフェイクのページで `cf` を実行する。
+   *
+   * @param t テストコンテキスト
+   * @param behavior 前の期間ボタンの振る舞い
+   * @returns ページと出力先
+   */
+  async function collectAll(
+    t: Parameters<typeof createTempDir>[0],
+    behavior: FakeBehavior
+  ) {
+    mockLogger(t)
+    const dataDir = createTempDir(t)
+    mkdirs(dataDir)
+    const page = new FakePage([RECENT, MIDDLE, OLDEST], behavior)
+    await cf(CONFIG, page, { dataDir, clock: createVirtualClock() })
+    return { page, dataDir, csvFiles: listFiles(path.join(dataDir, 'csv')) }
+  }
+
+  it('最古の期間までさかのぼり、各期間を 1 回ずつ保存する', async (t) => {
+    const { page, dataDir, csvFiles } = await collectAll(t, {
+      atOldest: 'disabled',
+    })
+
+    assert.deepEqual(page.gotoUrls, ['https://moneyforward.example/cf'])
+    assert.deepEqual(page.screenshotNames, ALL_SCREENSHOTS)
+    assert.deepEqual(csvFiles, ALL_CSV_FILES)
+    const contentOf = (file: string) =>
+      fs.readFileSync(path.join(dataDir, 'csv', file), 'utf8')
+    assert.ok(contentOf(ALL_CSV_FILES[0]).includes('"最古"'))
+    assert.ok(contentOf(ALL_CSV_FILES[1]).includes('"中間"'))
+    assert.ok(contentOf(ALL_CSV_FILES[2]).includes('"最新"'))
+  })
+
+  it('期間の切り替え中の Loading... を待ってから、次の期間を保存する', async (t) => {
+    const { page, csvFiles } = await collectAll(t, {
+      atOldest: 'disabled',
+      delayReads: 3,
+    })
+
+    assert.deepEqual(page.screenshotNames, ALL_SCREENSHOTS)
+    assert.deepEqual(csvFiles, ALL_CSV_FILES)
+  })
+
+  it('最古の期間でボタンが有効のまま見出しが変わらなければ、正常に終了する', async (t) => {
+    const { page, csvFiles } = await collectAll(t, { atOldest: 'enabled' })
+
+    assert.deepEqual(page.screenshotNames, ALL_SCREENSHOTS)
+    assert.deepEqual(csvFiles, ALL_CSV_FILES)
+  })
+
+  it('最古の期間で前の期間ボタンが無効なら、押さずに終了する', async (t) => {
+    const { page } = await collectAll(t, { atOldest: 'disabled' })
+
+    assert.equal(page.clickCount, 2)
+  })
+
+  it('見出しが Loading... のまま切り替わらなければ、収集失敗として例外を投げる', async (t) => {
+    mockLogger(t)
+    const dataDir = createTempDir(t)
+    mkdirs(dataDir)
+    const page = new FakePage([RECENT, MIDDLE], {
+      atOldest: 'disabled',
+      stuckAfterClick: 'loading',
+    })
+
+    await assert.rejects(
+      cf(CONFIG, page, { dataDir, clock: createVirtualClock() }),
+      {
+        message:
+          'Heading did not change to a new period within 30000 ms (before: "2025/11/17 - 2025/12/14", current: "Loading...", result: loading)',
+      }
+    )
+    assert.deepEqual(page.screenshotNames, ['20251117 - 20251214.png'])
+  })
+
+  it('見出しを取得できないまま切り替わらなければ、収集失敗として例外を投げる', async (t) => {
+    mockLogger(t)
+    const dataDir = createTempDir(t)
+    mkdirs(dataDir)
+    const page = new FakePage([RECENT, MIDDLE], {
+      atOldest: 'disabled',
+      stuckAfterClick: 'null',
+    })
+
+    await assert.rejects(
+      cf(CONFIG, page, { dataDir, clock: createVirtualClock() }),
+      {
+        message:
+          'Heading did not change to a new period within 30000 ms (before: "2025/11/17 - 2025/12/14", current: "null", result: unknown)',
+      }
+    )
+  })
+})
