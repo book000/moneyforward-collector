@@ -170,7 +170,7 @@ class FakePage implements CollectorPage {
         return Promise.resolve(run({ textContent: this.heading() }))
       }
       case 'html': {
-        return Promise.resolve(run({ getHTML: () => this.period.html }))
+        return Promise.resolve(run({ innerHTML: this.period.html }))
       }
       case 'button.fc-button-prev': {
         return Promise.resolve(
