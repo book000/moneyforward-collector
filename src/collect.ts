@@ -198,8 +198,11 @@ export async function save(
     throw new Error('moneyforward.base_url is not set')
   }
   const html = toAbsoluteUrls(
-    await page.$eval('html', (element: { getHTML(): string }) =>
-      element.getHTML()
+    await page.$eval(
+      'html',
+      // 稼働中の Chromium 124 には Element の getHTML メソッドがない
+      // eslint-disable-next-line unicorn/prefer-dom-node-html-methods
+      (element: { innerHTML: string }) => element.innerHTML
     ),
     baseUrl
   )
