@@ -18,8 +18,9 @@ MoneyForward の入出金明細を Puppeteer で収集し、CSV、TSV、スク�
 
 ```bash
 pnpm install       # 依存関係のインストール（preinstall の only-allow で pnpm 以外は拒否される）
-pnpm start         # tsx で src/main.ts を実行
-pnpm dev           # tsx watch で src/main.ts を実行
+pnpm build         # tsc -p tsconfig.build.json で dist/ にビルド
+pnpm start         # ビルドして node ./dist/main.js を実行
+pnpm dev           # tsx watch で src/main.ts を実行（ブラウザのクリック操作の確認には使えない）
 pnpm test          # tsx --test による node:test のテスト（`src/csv.test.ts`、`src/aggregate.test.ts`、`src/period.test.ts`、`src/html.test.ts`、`src/launch-options.test.ts`、`src/login-state.test.ts`、`src/collect.test.ts`、`src/save-all.test.ts`）
 pnpm lint          # prettier --check、eslint、tsc を実行
 pnpm fix           # prettier --write と eslint --fix を実行
@@ -46,6 +47,7 @@ pnpm fix           # prettier --write と eslint --fix を実行
 - `src/collect.test.ts`: `src/collect.ts` の `mkdirs`、`save`、`cf` のテスト。偽のページ（`CollectorPage`）と仮想時計を使う。
 - `src/save-all.test.ts`: `src/collect.ts` の `getYear`、`saveAllCsv`、`saveAllTsv` のテスト。年またぎ、期間が重なる行の除去、スキップするファイル、旧形式のファイルへのフォールバック（ログにセルの値を含めないこと）を確認する。
 - `src/test-utils.ts`: テスト用のヘルパー（一時ディレクトリ、`Logger.configure` のモック、仮想時計）。テストファイルではない。
+- `tsconfig.build.json`: `tsconfig.json` を継承し、テストと `src/test-utils.ts` を除外してビルドする（出力先は `dist/`）。
 - `Dockerfile`、`compose.yaml`、`entrypoint.sh`: コンテナでの定期実行用。
 - `.github/workflows/`: Node CI（`nodejs-ci-pnpm.yml`）と Docker イメージのビルド（`docker.yml`）。どちらも `book000/templates` の再利用ワークフローを呼び出す。
 
@@ -59,6 +61,7 @@ pnpm fix           # prettier --write と eslint --fix を実行
 - 関数とインターフェースには JSDoc を書く。
 - 設定は `CONFIG_PATH` 環境変数で指定する JSON ファイルで管理する。環境変数 `DATA_DIR`、`CHROMIUM_PATH`、`USER_DATA_BASE` も読み取る。認証情報やプロキシ情報をコード、ログ、コミットへ含めない。
 - テストは CSV / TSV の入出力（`src/csv.ts`）、集約ロジック（`src/aggregate.ts`）、期間切り替えの判定（`src/period.ts`）、HTML の URL 書き換え（`src/html.ts`）、Puppeteer の起動オプション（`src/launch-options.ts`）、サインインページの判定（`src/login-state.ts`）、ページ操作を除く収集と保存（`src/collect.ts` の `save`、`cf`、`saveAll`）が対象。これらを変更するときは、対応するテストファイル（`src/csv.test.ts`、`src/aggregate.test.ts`、`src/period.test.ts`、`src/html.test.ts`、`src/launch-options.test.ts`、`src/login-state.test.ts`、`src/collect.test.ts`、`src/save-all.test.ts`）にテストを追加する。`src/collect.ts` のテストは偽のページを使うため、実際の MoneyForward の画面に対するブラウザ操作は実環境で手動確認する。
+- 本番は tsx ではなく、ビルドした JS を node で実行する（`pnpm start`）。tsx（esbuild の keepNames）が `node_modules` の puppeteer-core の関数に `__name(...)` を差し込み、`ElementHandle.click()` がブラウザ上で `ReferenceError: __name is not defined` になるため。
 - `entrypoint.sh` の `pnpm start || true` は、失敗しても定期実行を続けるための意図的な設計。
 - コミットは [Conventional Commits](https://www.conventionalcommits.org/)、ブランチは [Conventional Branch](https://conventional-branch.github.io)（`feat/...`、`fix/...`）に従う。
 - Renovate が作成した PR にコミットしない。

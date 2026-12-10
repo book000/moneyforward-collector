@@ -77,9 +77,12 @@ docker compose up --build
 
 ```bash
 pnpm install
-pnpm start   # 1 回だけ収集する
+pnpm build   # dist/ にビルドする
+pnpm start   # ビルドして 1 回だけ収集する
 pnpm dev     # ファイル変更を監視して再実行する
 ```
+
+`pnpm dev`（tsx）では、tsx（esbuild）が puppeteer-core の関数に `__name(...)` を差し込むため、ブラウザ上のクリック操作が `ReferenceError: __name is not defined` で失敗します。クリックを伴う処理の動作確認には `pnpm start` を使ってください。
 
 出力先は既定で `/data` です。書き込めない場合は、環境変数 `DATA_DIR` で変更してください（例: `DATA_DIR=./data CONFIG_PATH=./data/config.json pnpm start`）。
 
