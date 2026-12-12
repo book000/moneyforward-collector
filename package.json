@@ -14,9 +14,12 @@
     "url": "git@github.com:book000/moneyforward-collector.git",
     "type": "git"
   },
+  "imports": {
+    "#/*": "./dist/*"
+  },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
-    "start": "pnpm build && node ./dist/main.js",
+    "start": "node dist/main.js",
     "dev": "tsx watch ./src/main.ts",
     "test": "tsx --test \"src/**/*.test.ts\"",
     "lint": "run-p lint:prettier lint:eslint lint:tsc",
@@ -28,16 +31,18 @@
     "fix:prettier": "prettier --write src",
     "preinstall": "npx only-allow pnpm"
   },
-  "devDependencies": {
-    "@book000/eslint-config": "1.17.18",
+  "dependencies": {
     "@book000/node-utils": "1.27.11",
-    "@types/node": "26.6.11",
     "csv-parse": "7.0.3",
     "csv-stringify": "6.9.0",
+    "puppeteer-core": "26.0.0"
+  },
+  "devDependencies": {
+    "@book000/eslint-config": "1.17.18",
+    "@types/node": "26.6.11",
     "eslint": "10.16.0",
     "npm-run-all2": "9.1.0",
     "prettier": "3.10.2",
-    "puppeteer-core": "26.0.0",
     "tsx": "4.23.15",
     "typescript": "6.0.3"
   },

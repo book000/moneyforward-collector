@@ -1,15 +1,15 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { Logger } from '@book000/node-utils'
-import { dropOverlappedRows, PeriodRows } from './aggregate'
+import { dropOverlappedRows, PeriodRows } from '#/aggregate.js'
 import {
   Delimiter,
   parseRows,
   serializeRows,
   serializeSpreadsheetRows,
-} from './csv'
-import { toAbsoluteUrls } from './html'
-import { isPeriodChanged, judgeAfterTimeout } from './period'
+} from '#/csv.js'
+import { toAbsoluteUrls } from '#/html.js'
+import { isPeriodChanged, judgeAfterTimeout } from '#/period.js'
 
 /**
  * `CONFIG_PATH` で指定する JSON 設定ファイルの形式。

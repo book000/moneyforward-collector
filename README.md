@@ -8,11 +8,11 @@ MoneyForward の入出金明細を Puppeteer で自動収集し、CSV、TSV、�
 2. 家計簿（`/cf`）の画面を開き、最古の期間に到達するまで前の期間へ遡りながら、期間ごとに明細を保存する。前の期間ボタンが無効になるか、ボタンが有効なまま 30 秒以内に期間の見出しが切り替わらない場合は、最古の期間に到達したとして正常に終了する。見出しが `Loading...` の間は切り替え中として待ち、30 秒以内に切り替わらない場合は、収集失敗として扱う。
 3. 保存済みの CSV と TSV を集約して `all.csv` と `all.tsv` を作る。
 
-Docker コンテナでは、`entrypoint.sh` が上記の処理を 1 時間ごとに繰り返します。失敗しても次の周期で再実行します。
+Docker コンテナでは、`entrypoint.sh` がビルド済みの `dist/main.js` を `node` で直接実行し、上記の処理を 1 時間ごとに繰り返します。コンテナの起動時や周期ごとにコンパイルはしません。失敗しても次の周期で再実行します。
 
 ## 必要なもの
 
-- Docker（推奨）。ブラウザ自動化に Chromium を使うため、`Dockerfile` は `zenika/alpine-chrome:with-puppeteer-xvfb` をベースにしている。
+- Docker（推奨）。ブラウザ自動化に Chromium を使うため、`Dockerfile` は `zenika/alpine-chrome:with-puppeteer-xvfb` をベースにしている。イメージのビルド時に TypeScript をコンパイルし、実行用のイメージにはビルド済みの JavaScript と本番依存だけを入れる（`pnpm` や TypeScript のソースは含まない）。
 - Docker を使わず直接実行する場合は、Node.js（バージョンは `.node-version` を参照）、pnpm、Chromium（既定は `/usr/bin/chromium-browser`。`CHROMIUM_PATH` で変更できる）、書き込み可能な出力先ディレクトリ（既定は `/data`。`DATA_DIR` で変更できる）が必要。
 
 ## セットアップと実行
@@ -78,13 +78,15 @@ docker compose up --build
 ```bash
 pnpm install
 pnpm build   # dist/ にビルドする
-pnpm start   # ビルドして 1 回だけ収集する
+pnpm start   # ビルド済みの dist/main.js を実行して 1 回だけ収集する（ビルドはしない）
 pnpm dev     # ファイル変更を監視して再実行する
 ```
 
-`pnpm dev`（tsx）では、tsx（esbuild）が puppeteer-core の関数に `__name(...)` を差し込むため、ブラウザ上のクリック操作が `ReferenceError: __name is not defined` で失敗します。クリックを伴う処理の動作確認には `pnpm start` を使ってください。
+`pnpm start` はビルド済みの JavaScript を実行するだけです。1 回収集するには、先に `pnpm build` を実行してください。ソースを変更したら、`pnpm start` の前にもう一度 `pnpm build` が必要です。
 
-出力先は既定で `/data` です。書き込めない場合は、環境変数 `DATA_DIR` で変更してください（例: `DATA_DIR=./data CONFIG_PATH=./data/config.json pnpm start`）。
+`pnpm dev`（tsx）では、tsx（esbuild）が puppeteer-core の関数に `__name(...)` を差し込むため、ブラウザ上のクリック操作が `ReferenceError: __name is not defined` で失敗します。クリックを伴う処理の動作確認には、`pnpm build` の後に `pnpm start` を使ってください。
+
+出力先は既定で `/data` です。書き込めない場合は、環境変数 `DATA_DIR` で変更してください（例: `pnpm build && DATA_DIR=./data CONFIG_PATH=./data/config.json pnpm start`）。
 
 ## 出力
 
@@ -114,7 +116,7 @@ pnpm dev     # ファイル変更を監視して再実行する
 ```bash
 pnpm lint   # prettier、eslint、tsc
 pnpm fix    # prettier と eslint の自動修正
-pnpm test   # CSV / TSV のシリアライズとパース、集約時の重複除去、期間切り替えの判定、起動オプションの組み立て、サインインページの判定、収集と保存と集約（偽のページと仮想時計を使い、ブラウザなしで実行）のテスト
+pnpm test   # CSV / TSV のシリアライズとパース、集約時の重複除去、期間切り替えの判定、起動オプションの組み立て、サインインページの判定、収集と保存と集約（偽のページと仮想時計を使い、ブラウザなしで実行）、Dockerfile と `package.json` の pnpm のバージョンの一致のテスト
 ```
 
 開発時の指針は [AGENTS.md](AGENTS.md) を参照してください。
