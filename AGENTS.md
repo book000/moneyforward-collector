@@ -12,16 +12,16 @@ AI コーディングエージェントとコントリビューター向けの�
 
 ## Overview
 
-MoneyForward の入出金明細を Puppeteer で収集し、CSV、TSV、スクリーンショット（PNG）、HTML として保存する TypeScript 製ツール。収集後に全期間分を集約した `all.csv` と `all.tsv` も生成する。集約ファイルは大項目と中項目の列を含み、期間が重なるファイル間の重複行は除去する。元の CSV / TSV に加え、`spreadsheet` 配下に数式をエスケープした表計算ソフト向けファイルを生成する。Docker コンテナでは `entrypoint.sh` が 1 時間ごとに再実行する。
+MoneyForward の入出金明細を Puppeteer で収集し、CSV、TSV、スクリーンショット（PNG）、HTML として保存する TypeScript 製ツール。収集後に全期間分を集約した `all.csv` と `all.tsv` も生成する。集約ファイルは大項目と中項目の列を含み、期間が重なるファイル間の重複行は除去する。元の CSV / TSV に加え、`spreadsheet` 配下に数式をエスケープした表計算ソフト向けファイルを生成する。Docker コンテナでは `entrypoint.sh` が、ビルド済みの `dist/main.js` を `node` で直接 1 時間ごとに再実行する（起動時にコンパイルしない）。
 
 ## Commands
 
 ```bash
 pnpm install       # 依存関係のインストール（preinstall の only-allow で pnpm 以外は拒否される）
 pnpm build         # tsc -p tsconfig.build.json で dist/ にビルド
-pnpm start         # ビルドして node ./dist/main.js を実行
+pnpm start         # ビルド済みの JS だけを node dist/main.js で実行する（ビルドはしないため、先に pnpm build を実行する）
 pnpm dev           # tsx watch で src/main.ts を実行（ブラウザのクリック操作の確認には使えない）
-pnpm test          # tsx --test による node:test のテスト（`src/csv.test.ts`、`src/aggregate.test.ts`、`src/period.test.ts`、`src/html.test.ts`、`src/launch-options.test.ts`、`src/login-state.test.ts`、`src/collect.test.ts`、`src/save-all.test.ts`）
+pnpm test          # tsx --test による node:test のテスト（`src/csv.test.ts`、`src/aggregate.test.ts`、`src/period.test.ts`、`src/html.test.ts`、`src/launch-options.test.ts`、`src/login-state.test.ts`、`src/collect.test.ts`、`src/save-all.test.ts`、`src/dockerfile-pnpm.test.ts`）
 pnpm lint          # prettier --check、eslint、tsc を実行
 pnpm fix           # prettier --write と eslint --fix を実行
 ```
@@ -46,9 +46,10 @@ pnpm fix           # prettier --write と eslint --fix を実行
 - `src/collect.ts`: 期間ごとの収集と保存、集約ファイルの生成。`Config`、`CollectorElement`、`CollectorPage`（Puppeteer の `Page` を代入できる最小限のページのインターフェース）、`Clock` と `realClock`（待機と現在時刻。テストでは仮想時計に差し替える）、`CollectOptions`（`{ dataDir, clock? }`）、`save`、`cf`、`getYear`、`saveAll`、`saveAllCsv`、`saveAllTsv`、`mkdirs` を公開する。環境変数を読み取らず、インポート時の副作用もない。
 - `src/collect.test.ts`: `src/collect.ts` の `mkdirs`、`save`、`cf` のテスト。偽のページ（`CollectorPage`）と仮想時計を使う。
 - `src/save-all.test.ts`: `src/collect.ts` の `getYear`、`saveAllCsv`、`saveAllTsv` のテスト。年またぎ、期間が重なる行の除去、スキップするファイル、旧形式のファイルへのフォールバック（ログにセルの値を含めないこと）を確認する。
+- `src/dockerfile-pnpm.test.ts`: `Dockerfile` の `FROM ghcr.io/pnpm/pnpm:<version>-alpine AS pnpm` の pnpm バージョン、`package.json` の `packageManager`、`.devcontainer/devcontainer.json` の 3 か所が一致することを確認するテスト。これらのファイルを読むだけで、実行時のモジュールではない。
 - `src/test-utils.ts`: テスト用のヘルパー（一時ディレクトリ、`Logger.configure` のモック、仮想時計）。テストファイルではない。
 - `tsconfig.build.json`: `tsconfig.json` を継承し、テストと `src/test-utils.ts` を除外してビルドする（出力先は `dist/`）。
-- `Dockerfile`、`compose.yaml`、`entrypoint.sh`: コンテナでの定期実行用。
+- `Dockerfile`、`compose.yaml`、`entrypoint.sh`: コンテナでの定期実行用。`Dockerfile` はマルチステージビルドで、builder（`pnpm run build` で `dist/` を生成）、prod-deps（`pnpm fetch --prod` と `pnpm install --prod` で本番依存だけを導入）、runner（`zenika/alpine-chrome` に `node:26.15.0-alpine` の Node.js 26.15.0 をコピー）からなる。runner はビルド済みの JS（`dist/`）、本番依存の `node_modules`、`package.json`、`entrypoint.sh` だけを持ち、pnpm、TypeScript のソース、devDependencies は含まない。`entrypoint.sh` は `node dist/main.js` を 1 時間ごとに実行する。
 - `.github/workflows/`: Node CI（`nodejs-ci-pnpm.yml`）と Docker イメージのビルド（`docker.yml`）。どちらも `book000/templates` の再利用ワークフローを呼び出す。
 
 `src/main.ts` はインポート時に実行されるためテストできない。テストが必要な処理は、`src/collect.ts`、`src/csv.ts`、`src/aggregate.ts`、`src/period.ts`、`src/html.ts`、`src/launch-options.ts`、`src/login-state.ts` のように、副作用のないモジュールへ切り出す。
@@ -61,8 +62,10 @@ pnpm fix           # prettier --write と eslint --fix を実行
 - 関数とインターフェースには JSDoc を書く。
 - 設定は `CONFIG_PATH` 環境変数で指定する JSON ファイルで管理する。環境変数 `DATA_DIR`、`CHROMIUM_PATH`、`USER_DATA_BASE` も読み取る。認証情報やプロキシ情報をコード、ログ、コミットへ含めない。
 - テストは CSV / TSV の入出力（`src/csv.ts`）、集約ロジック（`src/aggregate.ts`）、期間切り替えの判定（`src/period.ts`）、HTML の URL 書き換え（`src/html.ts`）、Puppeteer の起動オプション（`src/launch-options.ts`）、サインインページの判定（`src/login-state.ts`）、ページ操作を除く収集と保存（`src/collect.ts` の `save`、`cf`、`saveAll`）が対象。これらを変更するときは、対応するテストファイル（`src/csv.test.ts`、`src/aggregate.test.ts`、`src/period.test.ts`、`src/html.test.ts`、`src/launch-options.test.ts`、`src/login-state.test.ts`、`src/collect.test.ts`、`src/save-all.test.ts`）にテストを追加する。`src/collect.ts` のテストは偽のページを使うため、実際の MoneyForward の画面に対するブラウザ操作は実環境で手動確認する。
-- 本番は tsx ではなく、ビルドした JS を node で実行する（`pnpm start`）。tsx（esbuild の keepNames）が `node_modules` の puppeteer-core の関数に `__name(...)` を差し込み、`ElementHandle.click()` がブラウザ上で `ReferenceError: __name is not defined` になるため。
-- `entrypoint.sh` の `pnpm start || true` は、失敗しても定期実行を続けるための意図的な設計。
+- 本番は tsx ではなく、ビルドした JS を `node dist/main.js` で実行する（Docker の runner はこれを直接実行する。ローカルでは `pnpm start` が同等で、先に `pnpm build` が必要）。tsx（esbuild の keepNames）が `node_modules` の puppeteer-core の関数に `__name(...)` を差し込み、`ElementHandle.click()` がブラウザ上で `ReferenceError: __name is not defined` になるため。
+- `entrypoint.sh` の `node dist/main.js || true` は、失敗しても定期実行を続けるための意図的な設計。
+- `src/` 内部のインポートは、テストを含めてすべて `#/xxx.js` の形式で書く（`package.json` の `imports` が `"#/*": "./dist/*"`、`tsconfig.json` の `paths` が `#/*` を `./src/*` に対応づける）。サブパスインポートでは Node.js が拡張子を補完しないため、`.js` を省略した `#/xxx` は実行時に失敗する。tsconfig-paths などの実行時リゾルバーは追加せず、内部モジュールに相対パスのインポートも使わない。
+- ビルド後のコードがインポートするパッケージ（`@book000/node-utils`、`csv-parse`、`csv-stringify`、`puppeteer-core` など）は `dependencies` に置く。ビルド、lint、テスト用のツールは `devDependencies` に置く。`Dockerfile` の pnpm のタグは `packageManager` と一致させる（`src/dockerfile-pnpm.test.ts` が検証する）。
 - コミットは [Conventional Commits](https://www.conventionalcommits.org/)、ブランチは [Conventional Branch](https://conventional-branch.github.io)（`feat/...`、`fix/...`）に従う。
 - Renovate が作成した PR にコミットしない。
 - 実際の MoneyForward アカウントの認証情報や取引データを、コード、テスト、ドキュメント、PR に含めない。

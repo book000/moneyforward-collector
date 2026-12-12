@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-floating-promises -- node:test の describe/it は戻り値を待つ必要がない */
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { isPeriodChanged, judgeAfterTimeout } from './period'
+import { isPeriodChanged, judgeAfterTimeout } from '#/period'
 
 const BEFORE = '2025/11/17 - 2025/12/14'
 const NEXT = '2025/10/20 - 2025/11/16'

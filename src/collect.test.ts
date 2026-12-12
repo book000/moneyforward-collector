@@ -10,8 +10,8 @@ import {
   Config,
   mkdirs,
   save,
-} from './collect'
-import { createTempDir, createVirtualClock, mockLogger } from './test-utils'
+} from '#/collect'
+import { createTempDir, createVirtualClock, mockLogger } from '#/test-utils'
 
 /** フェイクのページが表現する 1 つの期間。 */
 interface FakePeriod {
