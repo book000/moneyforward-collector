@@ -12,7 +12,7 @@ Follow `AGENTS.md` at the repository root for the project overview, commands, st
 - Prettier, ESLint and `tsc` issues: `pnpm lint` runs in CI.
 - Logic concentrated in `src/main.ts`: single-file design is intentional (only CSV/TSV handling lives in `src/csv.ts`).
 - Missing tests outside CSV/TSV handling: the rest is verified manually against the real service.
-- `pnpm start || true` in `entrypoint.sh`: keeps the periodic run going after a failure.
+- `node dist/main.js || true` in `entrypoint.sh`: keeps the periodic run going after a failure.
 - Both `logger.error()` and `ErrorReporter.captureException()` in the same catch block: intentional (log output vs. structured report to GlitchTip when `SENTRY_DSN` is set).
 
 ## Check carefully

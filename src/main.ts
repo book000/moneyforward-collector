@@ -1,9 +1,9 @@
 import fs from 'node:fs'
 import puppeteer, { Page } from 'puppeteer-core'
 import { ErrorReporter, Logger } from '@book000/node-utils'
-import { cf, Config, mkdirs, saveAllCsv, saveAllTsv } from './collect'
-import { buildLaunchOptions } from './launch-options'
-import { isSignInPage } from './login-state'
+import { cf, Config, mkdirs, saveAllCsv, saveAllTsv } from '#/collect'
+import { buildLaunchOptions } from '#/launch-options'
+import { isSignInPage } from '#/login-state'
 
 /** 出力先のディレクトリ。環境変数 `DATA_DIR`（未設定または空文字列なら `/data`）。 */
 // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing -- 空文字列も未設定として扱う
