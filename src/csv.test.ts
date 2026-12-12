@@ -8,7 +8,7 @@ import {
   parseRowsStrict,
   serializeRows,
   serializeSpreadsheetRows,
-} from '#/csv.js'
+} from '#/csv'
 
 const delimiters: Delimiter[] = [',', '\t']
 

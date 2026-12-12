@@ -15,7 +15,7 @@
     "type": "git"
   },
   "imports": {
-    "#/*": "./dist/*"
+    "#/*": "./dist/*.js"
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",

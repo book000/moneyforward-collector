@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-floating-promises -- node:test の describe/it は戻り値を待つ必要がない */
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { isSignInPage } from '#/login-state.js'
+import { isSignInPage } from '#/login-state'
 
 describe('isSignInPage', () => {
   it('サインインページの URL なら入力欄がなくても真', () => {

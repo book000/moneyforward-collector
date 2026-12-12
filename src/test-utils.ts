@@ -3,7 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import type { TestContext } from 'node:test'
 import { Logger } from '@book000/node-utils'
-import type { Clock } from '#/collect.js'
+import type { Clock } from '#/collect'
 
 /** テスト中に記録したログ 1 件。 */
 export interface LogRecord {

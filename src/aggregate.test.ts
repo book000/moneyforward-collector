@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-floating-promises -- node:test の describe/it は戻り値を待つ必要がない */
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { dropOverlappedRows, PeriodRows } from '#/aggregate.js'
+import { dropOverlappedRows, PeriodRows } from '#/aggregate'
 
 /**
  * テスト用の行を作る。
