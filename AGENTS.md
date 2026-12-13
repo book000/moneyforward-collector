@@ -35,7 +35,7 @@ pnpm fix           # prettier --write と eslint --fix を実行
 - `src/csv.test.ts`: `src/csv.ts` のテスト。
 - `src/aggregate.ts`: 集約ファイルの重複除去（`dropOverlappedRows`）。日付ごとに、その日を期間に含む最新の期間ファイル（ファイル名 `YYYYMMDD - YYYYMMDD` の開始日が大きいもの）の行だけを残す。`src/main.ts` はインポート時に実行されるため、テストできるように分離している。
 - `src/aggregate.test.ts`: `src/aggregate.ts` のテスト。
-- `src/period.ts`: 期間切り替え待ちの判定（`isPeriodChanged`、`judgeAfterTimeout`）。見出しが `Loading...` の間は切り替わったとみなさず、タイムアウト後も見出しが変わらなければ最古の期間と判定する。`src/main.ts` はインポート時に実行されるため、テストできるように分離している。
+- `src/period.ts`: 期間の判定（`isPeriodChanged`、`judgeAfterTimeout`、`isPeriodContaining`）。`isPeriodContaining` は、見出しの期間が指定した時刻を含むかを返し、`cf` が最新の期間（今日を含む期間）の判定に使う。期間切り替え待ちでは、見出しが `Loading...` の間は切り替わったとみなさず、タイムアウト後も見出しが変わらなければ最古の期間と判定する。`src/main.ts` はインポート時に実行されるため、テストできるように分離している。
 - `src/period.test.ts`: `src/period.ts` のテスト。
 - `src/html.ts`: HTML の `href` と `src` の `/` で始まる属性値を絶対 URL に書き換える `toAbsoluteUrls`。`src/main.ts` はインポート時に実行されるため、テストできるように分離している。
 - `src/html.test.ts`: `src/html.ts` のテスト。
@@ -43,7 +43,7 @@ pnpm fix           # prettier --write と eslint --fix を実行
 - `src/launch-options.test.ts`: `src/launch-options.ts` のテスト。
 - `src/login-state.ts`: サインインページかどうかの判定 `isSignInPage(url, hasEmailField)`。メールアドレス入力欄がある、URL のパスに `sign_in` を含む、URL を解釈できない、のいずれかなら `true`。`false` は永続化されたセッションでログイン済みであることを示し、`login()` はサインインを省略する。`src/main.ts` はインポート時に実行されるため、テストできるように分離している。
 - `src/login-state.test.ts`: `src/login-state.ts` のテスト。
-- `src/collect.ts`: 期間ごとの収集と保存、集約ファイルの生成。`Config`、`CollectorElement`、`CollectorPage`（Puppeteer の `Page` を代入できる最小限のページのインターフェース）、`Clock` と `realClock`（待機と現在時刻。テストでは仮想時計に差し替える）、`CollectOptions`（`{ dataDir, clock? }`）、`save`、`cf`、`getYear`、`saveAll`、`saveAllCsv`、`saveAllTsv`、`mkdirs` を公開する。環境変数を読み取らず、インポート時の副作用もない。
+- `src/collect.ts`: 期間ごとの収集と保存、集約ファイルの生成。`cf` は開始時に、最新の期間が表示されていなければ今月ボタン（`button.fc-button-today`）で最新の期間へ移動し、30 秒以内に表示されなければ例外を投げる。`Config`、`CollectorElement`、`CollectorPage`（Puppeteer の `Page` を代入できる最小限のページのインターフェース）、`Clock` と `realClock`（待機と現在時刻。テストでは仮想時計に差し替える）、`CollectOptions`（`{ dataDir, clock? }`）、`save`、`cf`、`getYear`、`saveAll`、`saveAllCsv`、`saveAllTsv`、`mkdirs` を公開する。環境変数を読み取らず、インポート時の副作用もない。
 - `src/collect.test.ts`: `src/collect.ts` の `mkdirs`、`save`、`cf` のテスト。偽のページ（`CollectorPage`）と仮想時計を使う。
 - `src/save-all.test.ts`: `src/collect.ts` の `getYear`、`saveAllCsv`、`saveAllTsv` のテスト。年またぎ、期間が重なる行の除去、スキップするファイル、旧形式のファイルへのフォールバック（ログにセルの値を含めないこと）を確認する。
 - `src/dockerfile-pnpm.test.ts`: `Dockerfile` の `FROM ghcr.io/pnpm/pnpm:<version>-alpine AS pnpm` の pnpm バージョン、`package.json` の `packageManager`、`.devcontainer/devcontainer.json` の 3 か所が一致することを確認するテスト。これらのファイルを読むだけで、実行時のモジュールではない。

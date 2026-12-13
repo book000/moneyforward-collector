@@ -1,7 +1,11 @@
 /* eslint-disable @typescript-eslint/no-floating-promises -- node:test の describe/it は戻り値を待つ必要がない */
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { isPeriodChanged, judgeAfterTimeout } from '#/period'
+import {
+  isPeriodChanged,
+  isPeriodContaining,
+  judgeAfterTimeout,
+} from '#/period'
 
 const BEFORE = '2025/11/17 - 2025/12/14'
 const NEXT = '2025/10/20 - 2025/11/16'
@@ -59,5 +63,63 @@ describe('judgeAfterTimeout', () => {
 
   it('直前の見出しが null なら unknown', () => {
     assert.equal(judgeAfterTimeout(null, BEFORE), 'unknown')
+  })
+})
+
+describe('isPeriodContaining', () => {
+  it('開始日の 0 時を含む', () => {
+    assert.equal(
+      isPeriodContaining(BEFORE, new Date(2025, 10, 17).getTime()),
+      true
+    )
+  })
+
+  it('終了日の 23:59 を含む', () => {
+    assert.equal(
+      isPeriodContaining(BEFORE, new Date(2025, 11, 14, 23, 59).getTime()),
+      true
+    )
+  })
+
+  it('開始日の前日の 23:59 は含まない', () => {
+    assert.equal(
+      isPeriodContaining(BEFORE, new Date(2025, 10, 16, 23, 59).getTime()),
+      false
+    )
+  })
+
+  it('終了日の翌日の 0 時は含まない', () => {
+    assert.equal(
+      isPeriodContaining(BEFORE, new Date(2025, 11, 15).getTime()),
+      false
+    )
+  })
+
+  it('見出しが null なら偽', () => {
+    assert.equal(
+      isPeriodContaining(null, new Date(2025, 11, 10).getTime()),
+      false
+    )
+  })
+
+  it('Loading... なら偽', () => {
+    assert.equal(
+      isPeriodContaining('Loading...', new Date(2025, 11, 10).getTime()),
+      false
+    )
+  })
+
+  it('日付として読めない見出しなら偽', () => {
+    assert.equal(
+      isPeriodContaining('abc - def', new Date(2025, 11, 10).getTime()),
+      false
+    )
+  })
+
+  it('期間の区切りが 1 つでない見出しなら偽', () => {
+    assert.equal(
+      isPeriodContaining('2025/11/17', new Date(2025, 11, 10).getTime()),
+      false
+    )
   })
 })
