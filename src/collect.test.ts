@@ -31,6 +31,19 @@ interface FakeBehavior {
   stuckAfterClick?: 'loading' | 'null'
 }
 
+/** フェイクのページが最初に表示する状態と、今月ボタンの振る舞い。 */
+interface FakeStart {
+  /** 最初に表示する期間の添字。既定は 0（最新の期間） */
+  startIndex?: number
+  /** 最初に見出しが `Loading...` を返す回数 */
+  initialLoadingReads?: number
+  /** 今月ボタンを押したとき、最新の期間へ戻るか、何も起きないか */
+  today?: 'works' | 'noop'
+}
+
+/** 仮想時計の開始時刻。`RECENT` の期間内。 */
+const NOW = new Date(2025, 11, 10).getTime()
+
 const CONFIG: Config = {
   moneyforward: {
     base_url: 'https://moneyforward.example',
@@ -83,14 +96,19 @@ class FakePage implements CollectorPage {
   readonly gotoUrls: string[] = []
   readonly screenshotNames: string[] = []
   clickCount = 0
-  private index = 0
-  private loadingReads = 0
+  todayClickCount = 0
+  private index: number
+  private loadingReads: number
   private stuck: 'none' | 'loading' | 'null' = 'none'
 
   constructor(
     private readonly periods: FakePeriod[],
-    private readonly behavior: FakeBehavior
-  ) {}
+    private readonly behavior: FakeBehavior,
+    private readonly start: FakeStart = {}
+  ) {
+    this.index = start.startIndex ?? 0
+    this.loadingReads = start.initialLoadingReads ?? 0
+  }
 
   private get period() {
     return this.periods[this.index]
@@ -127,6 +145,15 @@ class FakePage implements CollectorPage {
       return
     }
     this.index++
+    this.loadingReads = this.behavior.delayReads ?? 0
+  }
+
+  private clickToday() {
+    this.todayClickCount++
+    if (this.start.today === 'noop') {
+      return
+    }
+    this.index = 0
     this.loadingReads = this.behavior.delayReads ?? 0
   }
 
@@ -190,6 +217,9 @@ class FakePage implements CollectorPage {
   waitForSelector(selector: string) {
     if (selector === 'button.fc-button-prev') {
       return Promise.resolve(this.previousButton())
+    }
+    if (selector === 'button.fc-button-today') {
+      return Promise.resolve(element({}, [], this.clickToday.bind(this)))
     }
     throw new Error(`Unexpected selector: ${selector}`)
   }
@@ -432,7 +462,7 @@ describe('cf', () => {
     const dataDir = createTempDir(t)
     mkdirs(dataDir)
     const page = new FakePage([RECENT, MIDDLE, OLDEST], behavior)
-    await cf(CONFIG, page, { dataDir, clock: createVirtualClock() })
+    await cf(CONFIG, page, { dataDir, clock: createVirtualClock(NOW) })
     return { page, dataDir, csvFiles: listFiles(path.join(dataDir, 'csv')) }
   }
 
@@ -449,6 +479,74 @@ describe('cf', () => {
     assert.ok(contentOf(ALL_CSV_FILES[0]).includes('"最古"'))
     assert.ok(contentOf(ALL_CSV_FILES[1]).includes('"中間"'))
     assert.ok(contentOf(ALL_CSV_FILES[2]).includes('"最新"'))
+  })
+
+  it('最古の期間から始まっていたら、今月ボタンを 1 回押して最新の期間から保存する', async (t) => {
+    mockLogger(t)
+    const dataDir = createTempDir(t)
+    mkdirs(dataDir)
+    const page = new FakePage(
+      [RECENT, MIDDLE, OLDEST],
+      { atOldest: 'disabled' },
+      { startIndex: 2 }
+    )
+
+    await cf(CONFIG, page, { dataDir, clock: createVirtualClock(NOW) })
+
+    assert.equal(page.todayClickCount, 1)
+    assert.deepEqual(page.screenshotNames, ALL_SCREENSHOTS)
+    assert.deepEqual(listFiles(path.join(dataDir, 'csv')), ALL_CSV_FILES)
+  })
+
+  it('最新の期間が表示済みなら、今月ボタンを押さない', async (t) => {
+    mockLogger(t)
+    const dataDir = createTempDir(t)
+    mkdirs(dataDir)
+    const page = new FakePage([RECENT, MIDDLE, OLDEST], {
+      atOldest: 'disabled',
+    })
+
+    await cf(CONFIG, page, { dataDir, clock: createVirtualClock(NOW) })
+
+    assert.equal(page.todayClickCount, 0)
+    assert.deepEqual(page.screenshotNames, ALL_SCREENSHOTS)
+  })
+
+  it('開始時に見出しが Loading... なら、今月ボタンを 1 回押し、最新の期間になるのを待って保存する', async (t) => {
+    mockLogger(t)
+    const dataDir = createTempDir(t)
+    mkdirs(dataDir)
+    const page = new FakePage(
+      [RECENT, MIDDLE, OLDEST],
+      { atOldest: 'disabled', delayReads: 2 },
+      { startIndex: 2, initialLoadingReads: 1 }
+    )
+
+    await cf(CONFIG, page, { dataDir, clock: createVirtualClock(NOW) })
+
+    assert.equal(page.todayClickCount, 1)
+    assert.deepEqual(page.screenshotNames, ALL_SCREENSHOTS)
+  })
+
+  it('今月ボタンを押しても最新の期間にならなければ、何も保存せずに例外を投げる', async (t) => {
+    mockLogger(t)
+    const dataDir = createTempDir(t)
+    mkdirs(dataDir)
+    const page = new FakePage(
+      [RECENT, MIDDLE, OLDEST],
+      { atOldest: 'disabled' },
+      { startIndex: 2, today: 'noop' }
+    )
+
+    await assert.rejects(
+      cf(CONFIG, page, { dataDir, clock: createVirtualClock(NOW) }),
+      {
+        message: `Latest period was not displayed within 30000 ms (heading: "2025/09/22 - 2025/10/19", now: ${new Date(NOW + 3000 + 30_000).toISOString()})`,
+      }
+    )
+    assert.equal(page.todayClickCount, 1)
+    assert.deepEqual(page.screenshotNames, [])
+    assert.deepEqual(listFiles(path.join(dataDir, 'csv')), [])
   })
 
   it('期間の切り替え中の Loading... を待ってから、次の期間を保存する', async (t) => {
@@ -484,7 +582,7 @@ describe('cf', () => {
     })
 
     await assert.rejects(
-      cf(CONFIG, page, { dataDir, clock: createVirtualClock() }),
+      cf(CONFIG, page, { dataDir, clock: createVirtualClock(NOW) }),
       {
         message:
           'Heading did not change to a new period within 30000 ms (before: "2025/11/17 - 2025/12/14", current: "Loading...", result: loading)',
@@ -503,7 +601,7 @@ describe('cf', () => {
     })
 
     await assert.rejects(
-      cf(CONFIG, page, { dataDir, clock: createVirtualClock() }),
+      cf(CONFIG, page, { dataDir, clock: createVirtualClock(NOW) }),
       {
         message:
           'Heading did not change to a new period within 30000 ms (before: "2025/11/17 - 2025/12/14", current: "null", result: unknown)',

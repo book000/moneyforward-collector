@@ -9,7 +9,11 @@ import {
   serializeSpreadsheetRows,
 } from '#/csv'
 import { toAbsoluteUrls } from '#/html'
-import { isPeriodChanged, judgeAfterTimeout } from '#/period'
+import {
+  isPeriodChanged,
+  isPeriodContaining,
+  judgeAfterTimeout,
+} from '#/period'
 
 /**
  * `CONFIG_PATH` で指定する JSON 設定ファイルの形式。
@@ -246,21 +250,21 @@ async function readHeading(page: CollectorPage) {
 }
 
 /**
- * 期間の見出しが `before` から次の期間へ切り替わるのを、タイムアウトまで待つ。
+ * 期間の見出しが条件を満たすのを、タイムアウトまで待つ。
  *
  * @param page ページ
- * @param before 前の期間へ移動する前の見出し
+ * @param predicate 見出しが目的の状態かの判定
  * @param clock 待機と現在時刻
- * @returns 切り替わったら true、{@link PERIOD_CHANGE_TIMEOUT_MS} 以内に切り替わらなければ false
+ * @returns 条件を満たしたら true、{@link PERIOD_CHANGE_TIMEOUT_MS} 以内に満たさなければ false
  */
-async function waitForPeriodChange(
+async function waitForHeading(
   page: CollectorPage,
-  before: string | null,
+  predicate: (heading: string | null) => boolean,
   clock: Clock
 ) {
   const deadline = clock.now() + PERIOD_CHANGE_TIMEOUT_MS
   while (clock.now() < deadline) {
-    if (isPeriodChanged(before, await readHeading(page))) {
+    if (predicate(await readHeading(page))) {
       return true
     }
     await clock.sleep(500)
@@ -269,14 +273,41 @@ async function waitForPeriodChange(
 }
 
 /**
- * 家計簿の画面を開き、最古の期間に到達するまで前の期間へ遡りながら各期間を保存する。
+ * 最新の期間（今日を含む期間）を表示する。
+ * 前回の実行が終了した期間が Cookie で引き継がれるため、最新の期間が表示されていなければ今月ボタンで戻る。
+ *
+ * @param page ページ
+ * @param clock 待機と現在時刻
+ * @throws {@link PERIOD_CHANGE_TIMEOUT_MS} 以内に最新の期間が表示されなかった場合
+ */
+async function moveToLatestPeriod(page: CollectorPage, clock: Clock) {
+  const logger = Logger.configure('moveToLatestPeriod')
+  const isLatest = (heading: string | null) =>
+    isPeriodContaining(heading, clock.now())
+  if (isLatest(await readHeading(page))) {
+    return
+  }
+  await page
+    .waitForSelector('button.fc-button-today', { visible: true })
+    .then((element) => element?.click())
+  if (!(await waitForHeading(page, isLatest, clock))) {
+    throw new Error(
+      `Latest period was not displayed within ${PERIOD_CHANGE_TIMEOUT_MS} ms (heading: "${await readHeading(page)}", now: ${new Date(clock.now()).toISOString()})`
+    )
+  }
+  logger.info(`Moved to the latest period: ${await readHeading(page)}`)
+}
+
+/**
+ * 家計簿の画面を開いて最新の期間へ移動し、最古の期間に到達するまで前の期間へ遡りながら各期間を保存する。
  * 前の期間ボタンが無効になるか、ボタンが有効なまま見出しが切り替わらなければ、最古の期間として正常終了する。
  * 見出しが `Loading...` のままなど、最古の期間と判断できない場合は、収集失敗として例外を投げる。
  *
  * @param config 設定
  * @param page ページ
  * @param options 出力先と時計
- * @throws {@link PERIOD_CHANGE_TIMEOUT_MS} 以内に見出しが切り替わらず、最古の期間とも判断できなかった場合
+ * @throws 開始時に {@link PERIOD_CHANGE_TIMEOUT_MS} 以内に最新の期間が表示されなかった場合、
+ * または遡りの途中で {@link PERIOD_CHANGE_TIMEOUT_MS} 以内に見出しが切り替わらず、最古の期間とも判断できなかった場合
  */
 export async function cf(
   config: Config,
@@ -289,6 +320,7 @@ export async function cf(
   const url = config.moneyforward.base_url
   await page.goto(`${url}/cf`)
   await clock.sleep(3000)
+  await moveToLatestPeriod(page, clock)
 
   while (true) {
     const before = await page.$eval(
@@ -314,7 +346,13 @@ export async function cf(
         visible: true,
       })
       .then((element) => element?.click())
-    if (!(await waitForPeriodChange(page, before, clock))) {
+    if (
+      !(await waitForHeading(
+        page,
+        (heading) => isPeriodChanged(before, heading),
+        clock
+      ))
+    ) {
       if (await isPreviousButtonDisabled(page)) {
         logger.info('Previous period button is disabled. Reached the oldest.')
         break

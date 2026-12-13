@@ -24,6 +24,36 @@ export function isPeriodChanged(
 }
 
 /**
+ * 見出しの期間が、指定した時刻を含むかを返す。
+ * 見出しは `YYYY/MM/DD - YYYY/MM/DD` 形式で、開始日の 0 時から終了日の翌日の 0 時の手前までを期間とみなす。
+ * 日付はプロセスのローカルタイムゾーンで読む。
+ *
+ * @param heading 期間の見出し
+ * @param now 時刻（ミリ秒）
+ * @returns 期間が `now` を含めば true。見出しが `null`、`Loading...`、日付として読めない場合は false
+ */
+export function isPeriodContaining(
+  heading: string | null,
+  now: number
+): boolean {
+  const dates = heading?.split(' - ')
+  if (dates?.length !== 2) {
+    return false
+  }
+  const start = new Date(dates[0])
+  const end = new Date(dates[1])
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
+    return false
+  }
+  const endExclusive = new Date(
+    end.getFullYear(),
+    end.getMonth(),
+    end.getDate() + 1
+  )
+  return start.getTime() <= now && now < endExclusive.getTime()
+}
+
+/**
  * 切り替え待ちがタイムアウトした後に、現在の見出しから状態を判定する。
  * 見出しの比較は前後の空白を除いて行う。
  *
