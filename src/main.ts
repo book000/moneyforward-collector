@@ -1,7 +1,14 @@
 import fs from 'node:fs'
 import puppeteer, { Page } from 'puppeteer-core'
 import { ErrorReporter, Logger } from '@book000/node-utils'
-import { cf, Config, mkdirs, saveAllCsv, saveAllTsv } from '#/collect'
+import {
+  cf,
+  Config,
+  mkdirs,
+  saveAllCsv,
+  saveAllTsv,
+  saveLoginFailure,
+} from '#/collect'
 import { buildLaunchOptions } from '#/launch-options'
 import { isSignInPage } from '#/login-state'
 
@@ -13,6 +20,7 @@ const DATA_DIR = process.env.DATA_DIR || '/data'
  * MoneyForward にログインする。
  * 固定待機を挟みながらフォームへ入力して送信する。
  * サインインページが表示されない場合（永続化したセッションが有効な場合）はログイン済みとして何もしない。
+ * 失敗したときは、その時点の画面を保存してから元の例外を再スローする。
  *
  * @param config 設定
  * @param page ページ
@@ -20,37 +28,42 @@ const DATA_DIR = process.env.DATA_DIR || '/data'
 async function login(config: Config, page: Page) {
   const logger = Logger.configure('login')
   logger.info('login()')
-  const url = config.moneyforward.base_url
-  await page.goto(`${url}/users/sign_in`)
-  await new Promise((resolve) => setTimeout(resolve, 3000))
+  try {
+    const url = config.moneyforward.base_url
+    await page.goto(`${url}/users/sign_in`)
+    await new Promise((resolve) => setTimeout(resolve, 3000))
 
-  const hasEmailField =
-    (await page.$('#sign_in_session_service_email')) !== null
-  if (!isSignInPage(page.url(), hasEmailField)) {
-    logger.info('Already logged in, skipping sign in')
-    return
+    const hasEmailField =
+      (await page.$('#sign_in_session_service_email')) !== null
+    if (!isSignInPage(page.url(), hasEmailField)) {
+      logger.info('Already logged in, skipping sign in')
+      return
+    }
+
+    const mailAddress = config.moneyforward.mail_address
+    const password = config.moneyforward.password
+
+    await page
+      .waitForSelector('#sign_in_session_service_email', {
+        visible: true,
+      })
+      .then((element) => element?.type(mailAddress))
+    await page
+      .waitForSelector('#sign_in_session_service_password', {
+        visible: true,
+      })
+      .then((element) => element?.type(password))
+    await new Promise((resolve) => setTimeout(resolve, 1000))
+    await page
+      .waitForSelector('#login-btn-sumit', {
+        visible: true,
+      })
+      .then((element) => element?.click())
+    await new Promise((resolve) => setTimeout(resolve, 3000))
+  } catch (error) {
+    await saveLoginFailure(config, page, { dataDir: DATA_DIR })
+    throw error
   }
-
-  const mailAddress = config.moneyforward.mail_address
-  const password = config.moneyforward.password
-
-  await page
-    .waitForSelector('#sign_in_session_service_email', {
-      visible: true,
-    })
-    .then((element) => element?.type(mailAddress))
-  await page
-    .waitForSelector('#sign_in_session_service_password', {
-      visible: true,
-    })
-    .then((element) => element?.type(password))
-  await new Promise((resolve) => setTimeout(resolve, 1000))
-  await page
-    .waitForSelector('#login-btn-sumit', {
-      visible: true,
-    })
-    .then((element) => element?.click())
-  await new Promise((resolve) => setTimeout(resolve, 3000))
 }
 
 /**

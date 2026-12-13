@@ -10,6 +10,7 @@ import {
   Config,
   mkdirs,
   save,
+  saveLoginFailure,
 } from '#/collect'
 import { createTempDir, createVirtualClock, mockLogger } from '#/test-utils'
 
@@ -606,6 +607,117 @@ describe('cf', () => {
         message:
           'Heading did not change to a new period within 30000 ms (before: "2025/11/17 - 2025/12/14", current: "null", result: unknown)',
       }
+    )
+  })
+})
+
+/**
+ * ローカル時刻から、ログイン失敗時の保存名を組み立てる。`TZ` に依存しないよう、テストでも getter で作る。
+ *
+ * @param date 日時
+ * @returns `login-failed-YYYYMMDD-HHmmss`
+ */
+function loginFailedName(date: Date) {
+  const two = (value: number) => value.toString().padStart(2, '0')
+  return `login-failed-${date.getFullYear()}${two(date.getMonth() + 1)}${two(
+    date.getDate()
+  )}-${two(date.getHours())}${two(date.getMinutes())}${two(date.getSeconds())}`
+}
+
+describe('saveLoginFailure', () => {
+  const LOGIN_PAGE: FakePeriod = {
+    heading: '',
+    rows: null,
+    html: '<html><a href="/x">x</a></html>',
+  }
+
+  it('実行日時の名前で、スクリーンショットと絶対 URL 化した HTML を保存する', async (t) => {
+    mockLogger(t)
+    const dataDir = createTempDir(t)
+    mkdirs(dataDir)
+    const at = new Date(2026, 11, 13, 1, 30, 45)
+    const name = loginFailedName(at)
+
+    await saveLoginFailure(
+      CONFIG,
+      new FakePage([LOGIN_PAGE], { atOldest: 'disabled' }),
+      { dataDir, clock: createVirtualClock(at.getTime()) }
+    )
+
+    assert.deepEqual(listFiles(path.join(dataDir, 'screenshot')), [
+      `${name}.png`,
+    ])
+    assert.equal(
+      fs.readFileSync(path.join(dataDir, 'html', `${name}.html`), 'utf8'),
+      '<html><a href="https://moneyforward.example/x">x</a></html>'
+    )
+  })
+
+  it('時刻が違う呼び出しは、前回の保存を上書きしない', async (t) => {
+    mockLogger(t)
+    const dataDir = createTempDir(t)
+    mkdirs(dataDir)
+    const first = new Date(2026, 11, 13, 1, 30, 45)
+    const second = new Date(2026, 11, 13, 2, 30, 45)
+
+    for (const at of [first, second]) {
+      await saveLoginFailure(
+        CONFIG,
+        new FakePage([LOGIN_PAGE], { atOldest: 'disabled' }),
+        { dataDir, clock: createVirtualClock(at.getTime()) }
+      )
+    }
+
+    assert.deepEqual(
+      listFiles(path.join(dataDir, 'html')),
+      [first, second].map((at) => `${loginFailedName(at)}.html`)
+    )
+  })
+
+  it('保存に失敗しても例外を投げず、ページの内容を含まない警告を出す', async (t) => {
+    const logs = mockLogger(t)
+    const dataDir = createTempDir(t)
+    mkdirs(dataDir)
+    const page = new FakePage([LOGIN_PAGE], { atOldest: 'disabled' })
+    page.screenshot = () => Promise.reject(new Error('browser closed'))
+
+    await saveLoginFailure(CONFIG, page, { dataDir })
+
+    assert.deepEqual(
+      logs.filter((log) => log.level === 'warn'),
+      [
+        {
+          level: 'warn',
+          message: 'Failed to save login failure page: browser closed',
+        },
+      ]
+    )
+    assert.deepEqual(listFiles(path.join(dataDir, 'html')), [])
+  })
+
+  it('base_url が未設定でも例外を投げず、警告を出す', async (t) => {
+    const logs = mockLogger(t)
+    const dataDir = createTempDir(t)
+    mkdirs(dataDir)
+    const config: Config = {
+      moneyforward: { mail_address: 'user@example.invalid', password: 'x' },
+    }
+
+    await saveLoginFailure(
+      config,
+      new FakePage([LOGIN_PAGE], { atOldest: 'disabled' }),
+      { dataDir }
+    )
+
+    assert.deepEqual(
+      logs.filter((log) => log.level === 'warn'),
+      [
+        {
+          level: 'warn',
+          message:
+            'Failed to save login failure page: moneyforward.base_url is not set',
+        },
+      ]
     )
   })
 })
