@@ -138,6 +138,40 @@ async function toTSV(page: CollectorPage) {
 }
 
 /**
+ * 表示中のページのスクリーンショットと HTML を、`dataDir` 配下の `screenshot/<name>.png`、`html/<name>.html` へ保存する。
+ * HTML は `href` と `src` を絶対 URL に書き換える。
+ *
+ * @param page ページ
+ * @param baseUrl 絶対 URL の基準。未設定なら例外を投げる
+ * @param dataDir 出力先のディレクトリ
+ * @param name 拡張子を除いたファイル名
+ */
+async function savePageSnapshot(
+  page: CollectorPage,
+  baseUrl: string | undefined,
+  dataDir: string,
+  name: string
+) {
+  if (baseUrl === undefined) {
+    throw new Error('moneyforward.base_url is not set')
+  }
+  await page.screenshot({
+    path: path.join(dataDir, 'screenshot', `${name}.png`) as `${string}.png`,
+    fullPage: true,
+  })
+  const html = toAbsoluteUrls(
+    await page.$eval(
+      'html',
+      // 稼働中の Chromium 124 には Element の getHTML メソッドがない
+      // eslint-disable-next-line unicorn/prefer-dom-node-html-methods
+      (element: { innerHTML: string }) => element.innerHTML
+    ),
+    baseUrl
+  )
+  fs.writeFileSync(path.join(dataDir, 'html', `${name}.html`), html)
+}
+
+/**
  * 表示中の期間の取引明細を CSV、TSV、スクリーンショット、HTML として `dataDir` 配下へ保存する。
  * ファイル名は `YYYYMMDD - YYYYMMDD`（表示期間の開始日と終了日）。
  *
@@ -189,28 +223,36 @@ export async function save(
       serializeSpreadsheetRows(parseRows(tsv, '\t'), '\t', 3)
     )
   }
-  await page.screenshot({
-    path: path.join(
-      dataDir,
-      'screenshot',
-      `${filename}.png`
-    ) as `${string}.png`,
-    fullPage: true,
-  })
-  const baseUrl = config.moneyforward.base_url
-  if (baseUrl === undefined) {
-    throw new Error('moneyforward.base_url is not set')
+  await savePageSnapshot(page, config.moneyforward.base_url, dataDir, filename)
+}
+
+/**
+ * ログインに失敗したときの画面を、`login-failed-YYYYMMDD-HHmmss`（ローカル時刻）の名前で保存する。
+ * 保存に失敗しても例外は投げず、警告ログだけを出す。呼び出し元が本来の例外を隠さずに再スローできるようにするため。
+ *
+ * @param config 設定
+ * @param page ページ
+ * @param options 出力先と時計
+ */
+export async function saveLoginFailure(
+  config: Config,
+  page: CollectorPage,
+  options: CollectOptions
+) {
+  const logger = Logger.configure('saveLoginFailure')
+  const { dataDir, clock = realClock } = options
+  const at = new Date(clock.now())
+  const two = (value: number) => value.toString().padStart(2, '0')
+  const name = `login-failed-${at.getFullYear()}${two(at.getMonth() + 1)}${two(
+    at.getDate()
+  )}-${two(at.getHours())}${two(at.getMinutes())}${two(at.getSeconds())}`
+  try {
+    await savePageSnapshot(page, config.moneyforward.base_url, dataDir, name)
+    logger.info(`Saved ${name}.png and ${name}.html`)
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error)
+    logger.warn(`Failed to save login failure page: ${reason}`)
   }
-  const html = toAbsoluteUrls(
-    await page.$eval(
-      'html',
-      // 稼働中の Chromium 124 には Element の getHTML メソッドがない
-      // eslint-disable-next-line unicorn/prefer-dom-node-html-methods
-      (element: { innerHTML: string }) => element.innerHTML
-    ),
-    baseUrl
-  )
-  fs.writeFileSync(path.join(dataDir, 'html', `${filename}.html`), html)
 }
 
 /** 前の期間へ移動した後、期間の見出しが切り替わるのを待つ上限（ミリ秒）。 */

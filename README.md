@@ -98,6 +98,7 @@ pnpm dev     # ファイル変更を監視して再実行する
 | `/data/tsv/<期間>.tsv` | 期間ごとの明細（TSV） |
 | `/data/screenshot/<期間>.png` | 期間ごとの画面全体のスクリーンショット |
 | `/data/html/<期間>.html` | 期間ごとの HTML。`href` と `src` の値のうち `/` で始まるものは絶対 URL に置換される。`/cf` は `base_url` を前置した `https://moneyforward.com/cf` になり、`base_url` の末尾の `/` は有無を問わない。`//cdn.example/a.js` のような `//` で始まる値は、`base_url` のスキームを引き継いだ `https://cdn.example/a.js` になる |
+| `/data/screenshot/login-failed-<日時>.png`、`/data/html/login-failed-<日時>.html` | ログインに失敗したときだけ保存する、その時点の画面のスクリーンショットと HTML。`<日時>` は実行日時の `YYYYMMDD-HHmmss`（ローカル時刻）で、上書きされない。保存に失敗しても、元のログインの例外は隠れない |
 | `/data/all.csv` | 全期間を集約した CSV |
 | `/data/all.tsv` | 全期間を集約した TSV |
 | `/data/spreadsheet/csv/<期間>.csv`、`/data/spreadsheet/tsv/<期間>.tsv` | 表計算ソフト向けの期間別ファイル |
