@@ -84,7 +84,8 @@ export interface CollectOptions {
 
 /**
  * 取引明細テーブルの各セルのテキストを行ごとに取得する。
- * セル内の改行は、1 レコード 1 行を保つため `\n`（バックスラッシュと n）へ置換する。
+ * セルのテキストは前後の空白と改行を取り除く。
+ * セル内部の改行は、1 レコード 1 行を保つため `\n`（バックスラッシュと n）へ置換する。
  *
  * @param page ページ
  * @returns 行データ。テーブルが存在しない場合は null
@@ -104,7 +105,7 @@ async function getTableRows(page: CollectorPage) {
         (await cell.evaluate(
           (element: { textContent: string | null }) => element.textContent
         )) ?? ''
-      values.push(textContent.replaceAll('\n', String.raw`\n`))
+      values.push(textContent.trim().replaceAll('\n', String.raw`\n`))
     }
     result.push(values)
   }
@@ -489,7 +490,11 @@ export function saveAll(
     const fileRows = rows
       .map((row) => columns.map(([index]) => row[index] ?? ''))
       .map((row) => {
-        const date = row[0].split('(', 1)[0]
+        // 既存の期間ファイルには、日付の前後にリテラルの `\n` が残っているものがある
+        const date = row[0]
+          .replaceAll(String.raw`\n`, '')
+          .trim()
+          .split('(', 1)[0]
         const year = getYear(start, date)
         const [month, day] = date.split('/', 2)
         return [`${year}/${month}/${day}`, ...row.slice(1)]

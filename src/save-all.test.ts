@@ -162,6 +162,64 @@ for (const format of formats) {
       )
     })
 
+    it('リテラルの \\n 入りの日付でも、年をまたぐ期間ファイルが当年の行を落とさない', (t) => {
+      mockLogger(t)
+      const lit = (monthDay: string) => String.raw`\n\n${monthDay}\n\n`
+      const dataDir = setup(t, {
+        '20261117 - 20261214': [
+          dataRow(lit('12/14(月)'), 'C'),
+          dataRow(lit('12/01(火)'), 'B'),
+        ],
+        '20261215 - 20270114': [],
+      })
+
+      format.saveAll(dataDir)
+
+      const expected =
+        header +
+        '\n' +
+        allRow(
+          ['2026/12/01', 'B', '-100', '銀行', 'メモB', '大', '中'],
+          format.delimiter
+        ) +
+        allRow(
+          ['2026/12/14', 'C', '-100', '銀行', 'メモC', '大', '中'],
+          format.delimiter
+        )
+      assert.equal(read(dataDir, `all${format.extension}`), expected)
+      assert.ok(
+        !read(dataDir, 'spreadsheet', `all${format.extension}`).includes(
+          String.raw`\n`
+        )
+      )
+    })
+
+    it('リテラルの \\n 入りの 12 月始まりの期間でも、1 月を翌年にする', (t) => {
+      mockLogger(t)
+      const dataDir = setup(t, {
+        '20261210 - 20270109': [
+          dataRow(String.raw`\n\n01/05(火)\n\n`, 'B'),
+          dataRow(String.raw`\n\n12/31(木)\n\n`, 'A'),
+        ],
+      })
+
+      format.saveAll(dataDir)
+
+      assert.equal(
+        read(dataDir, `all${format.extension}`),
+        header +
+          '\n' +
+          allRow(
+            ['2026/12/31', 'A', '-100', '銀行', 'メモA', '大', '中'],
+            format.delimiter
+          ) +
+          allRow(
+            ['2027/01/05', 'B', '-100', '銀行', 'メモB', '大', '中'],
+            format.delimiter
+          )
+      )
+    })
+
     it('期間が重なる日付は、新しい期間の行だけを残す', (t) => {
       const records = mockLogger(t)
       const dataDir = setup(t, {
