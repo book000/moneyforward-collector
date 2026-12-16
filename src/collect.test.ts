@@ -364,6 +364,57 @@ describe('save', () => {
     assert.ok(fs.existsSync(path.join(dataDir, 'html', `${name}.html`)))
   })
 
+  it('セルの前後の改行は取り除き、内部の改行は \\n へ置換して保存する', async (t) => {
+    mockLogger(t)
+    const dataDir = createTempDir(t)
+    mkdirs(dataDir)
+    const page = new FakePage(
+      [
+        {
+          heading: '2025/11/17 - 2025/12/14',
+          rows: [
+            HEADER_ROW,
+            [
+              '',
+              '\n\n12/10(水)\n\n',
+              '内容',
+              '-100',
+              '銀行A',
+              '食費',
+              '外食',
+              '\n行1\n行2\n',
+            ],
+          ],
+          html: '<html></html>',
+        },
+      ],
+      { atOldest: 'disabled' }
+    )
+
+    await save(CONFIG, page, { dataDir })
+
+    assert.equal(
+      fs.readFileSync(
+        path.join(dataDir, 'csv', '20251117 - 20251214.csv'),
+        'utf8'
+      ),
+      [
+        '"","日付","内容","金額","保有金融機関","大項目","中項目","メモ"',
+        [
+          '""',
+          '"12/10(水)"',
+          '"内容"',
+          '"-100"',
+          '"銀行A"',
+          '"食費"',
+          '"外食"',
+          String.raw`"行1\n行2"`,
+        ].join(','),
+        '',
+      ].join('\n')
+    )
+  })
+
   it('保存する HTML の href と src を絶対 URL にする', async (t) => {
     mockLogger(t)
     const dataDir = createTempDir(t)
