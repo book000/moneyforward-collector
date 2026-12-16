@@ -32,7 +32,7 @@
     "preinstall": "npx only-allow pnpm"
   },
   "dependencies": {
-    "@book000/node-utils": "1.27.18",
+    "@book000/node-utils": "1.27.20",
     "csv-parse": "7.0.3",
     "csv-stringify": "6.9.0",
     "puppeteer-core": "26.1.0"
