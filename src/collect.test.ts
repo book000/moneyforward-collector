@@ -30,6 +30,13 @@ interface FakeBehavior {
   delayReads?: number
   /** ボタンを押した後、見出しが戻らなくなる状態 */
   stuckAfterClick?: 'loading' | 'null'
+  /**
+   * プレミアムモーダルの状態。省略時はモーダルの要素がない。
+   * `open-at-oldest`: 最古の期間を表示している間、モーダルが開き、前の期間ボタンのクリックは覆われて失敗する。
+   * `open-after-click`: 最古の期間で前の期間ボタンを押した後にモーダルが開く。
+   * `closed-at-oldest`: 最古の期間で、`in` クラスのないモーダルの要素がある。
+   */
+  premiumModal?: 'open-at-oldest' | 'open-after-click' | 'closed-at-oldest'
 }
 
 /** フェイクのページが最初に表示する状態と、今月ボタンの振る舞い。 */
@@ -101,6 +108,7 @@ class FakePage implements CollectorPage {
   private index: number
   private loadingReads: number
   private stuck: 'none' | 'loading' | 'null' = 'none'
+  private modalOpenedByClick = false
 
   constructor(
     private readonly periods: FakePeriod[],
@@ -136,8 +144,21 @@ class FakePage implements CollectorPage {
     )
   }
 
+  private isAtOldest() {
+    return this.index === this.periods.length - 1
+  }
+
   private clickPrevious() {
     this.clickCount++
+    if (this.behavior.premiumModal === 'open-at-oldest' && this.isAtOldest()) {
+      throw new Error('Node is covered by <div> at the click point')
+    }
+    if (
+      this.behavior.premiumModal === 'open-after-click' &&
+      this.isAtOldest()
+    ) {
+      this.modalOpenedByClick = true
+    }
     if (this.behavior.stuckAfterClick) {
       this.stuck = this.behavior.stuckAfterClick
       return
@@ -188,7 +209,23 @@ class FakePage implements CollectorPage {
     if (selector === 'button.fc-button-prev') {
       return Promise.resolve(this.previousButton())
     }
+    if (selector === '#js-premium-modal') {
+      return Promise.resolve(this.premiumModal())
+    }
     throw new Error(`Unexpected selector: ${selector}`)
+  }
+
+  private premiumModal() {
+    const { premiumModal } = this.behavior
+    if (premiumModal === undefined) {
+      return null
+    }
+    const isOpen =
+      (premiumModal === 'open-at-oldest' && this.isAtOldest()) ||
+      (premiumModal === 'open-after-click' && this.modalOpenedByClick)
+    return element({
+      classList: { contains: (token: string) => isOpen && token === 'in' },
+    })
   }
 
   $eval<R>(selector: string, fn: (element: never) => R): Promise<R> {
@@ -510,12 +547,17 @@ describe('cf', () => {
     t: Parameters<typeof createTempDir>[0],
     behavior: FakeBehavior
   ) {
-    mockLogger(t)
+    const logs = mockLogger(t)
     const dataDir = createTempDir(t)
     mkdirs(dataDir)
     const page = new FakePage([RECENT, MIDDLE, OLDEST], behavior)
     await cf(CONFIG, page, { dataDir, clock: createVirtualClock(NOW) })
-    return { page, dataDir, csvFiles: listFiles(path.join(dataDir, 'csv')) }
+    return {
+      page,
+      dataDir,
+      logs: logs.map((log) => log.message),
+      csvFiles: listFiles(path.join(dataDir, 'csv')),
+    }
   }
 
   it('最古の期間までさかのぼり、各期間を 1 回ずつ保存する', async (t) => {
@@ -616,6 +658,44 @@ describe('cf', () => {
 
     assert.deepEqual(page.screenshotNames, ALL_SCREENSHOTS)
     assert.deepEqual(csvFiles, ALL_CSV_FILES)
+  })
+
+  it('最古の期間でプレミアムモーダルが開いていたら、前の期間ボタンを押さずに正常に終了する', async (t) => {
+    const { page, logs, csvFiles } = await collectAll(t, {
+      atOldest: 'enabled',
+      premiumModal: 'open-at-oldest',
+    })
+
+    assert.equal(page.clickCount, 2)
+    assert.deepEqual(page.screenshotNames, ALL_SCREENSHOTS)
+    assert.deepEqual(csvFiles, ALL_CSV_FILES)
+    assert.ok(logs.includes('Premium modal is open. Reached the oldest.'))
+  })
+
+  it('前の期間ボタンを押した後にプレミアムモーダルが開いたら、正常に終了する', async (t) => {
+    const { page, logs, csvFiles } = await collectAll(t, {
+      atOldest: 'enabled',
+      premiumModal: 'open-after-click',
+    })
+
+    assert.equal(page.clickCount, 3)
+    assert.deepEqual(page.screenshotNames, ALL_SCREENSHOTS)
+    assert.deepEqual(csvFiles, ALL_CSV_FILES)
+    assert.ok(logs.includes('Premium modal is open. Reached the oldest.'))
+  })
+
+  it('プレミアムモーダルが閉じていたら、従来どおり見出しが変わらないことで最古の期間と判断する', async (t) => {
+    const { logs } = await collectAll(t, {
+      atOldest: 'enabled',
+      premiumModal: 'closed-at-oldest',
+    })
+
+    assert.ok(
+      logs.includes(
+        'Heading did not change within 30000 ms: 2025/09/22 - 2025/10/19. Reached the oldest.'
+      )
+    )
+    assert.ok(logs.every((log) => !log.includes('Premium modal')))
   })
 
   it('最古の期間で前の期間ボタンが無効なら、押さずに終了する', async (t) => {
