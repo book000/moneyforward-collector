@@ -10,6 +10,7 @@ import {
 } from '#/csv'
 import { toAbsoluteUrls } from '#/html'
 import {
+  isOldestPeriod,
   isPeriodChanged,
   isPeriodContaining,
   judgeAfterTimeout,
@@ -260,26 +261,6 @@ export async function saveLoginFailure(
 const PERIOD_CHANGE_TIMEOUT_MS = 30_000
 
 /**
- * 前の期間ボタンが無効（最古の期間を表示中）かを返す。
- *
- * @param page ページ
- * @returns 無効なら true
- */
-async function isPreviousButtonDisabled(page: CollectorPage) {
-  return page.$eval(
-    'button.fc-button-prev',
-    (element: {
-      disabled: boolean
-      getAttribute(name: string): string | null
-      classList: { contains(token: string): boolean }
-    }) =>
-      element.disabled ||
-      element.getAttribute('aria-disabled') === 'true' ||
-      element.classList.contains('fc-state-disabled')
-  )
-}
-
-/**
  * 期間の見出しを読み取る。
  *
  * @param page ページ
@@ -316,6 +297,71 @@ async function waitForHeading(
 }
 
 /**
+ * 前の期間ボタンが、いま無効かを 1 回だけ読む。
+ *
+ * @param page ページ
+ * @returns 無効なら true
+ */
+async function readPreviousButtonDisabled(page: CollectorPage) {
+  return page.$eval(
+    'button.fc-button-prev',
+    (element: {
+      disabled: boolean
+      getAttribute(name: string): string | null
+      classList: { contains(token: string): boolean }
+    }) =>
+      element.disabled ||
+      element.getAttribute('aria-disabled') === 'true' ||
+      element.classList.contains('fc-state-disabled')
+  )
+}
+
+/**
+ * 前の期間ボタンが、{@link PERIOD_CHANGE_TIMEOUT_MS} を通して無効のままかを返す。
+ * 読み込み中の一時的な無効状態を最古の期間と誤判定しないため、1 回の読み取りでは確定しない。
+ * 最初の読み取りで有効なら、待たずに false を返す。
+ *
+ * @param page ページ
+ * @param clock 待機と現在時刻
+ * @returns 期間を通して無効なら true、途中で有効になったら false
+ */
+async function isPreviousButtonDisabledThroughout(
+  page: CollectorPage,
+  clock: Clock
+) {
+  if (!(await readPreviousButtonDisabled(page))) {
+    return false
+  }
+  const deadline = clock.now() + PERIOD_CHANGE_TIMEOUT_MS
+  while (clock.now() < deadline) {
+    await clock.sleep(500)
+    if (!(await readPreviousButtonDisabled(page))) {
+      Logger.configure('isPreviousButtonDisabledThroughout').warn(
+        `Previous period button was disabled temporarily and became enabled again (heading: "${await readHeading(page)}")`
+      )
+      return false
+    }
+  }
+  return true
+}
+
+/**
+ * 最古の期間に到達したと判断した後、表示中の見出しが最古の期間であることを確かめる。
+ *
+ * @param page ページ
+ * @param clock 待機と現在時刻
+ * @throws 見出しが最古の期間でない場合（途中の期間での誤判定）
+ */
+async function assertOldestPeriod(page: CollectorPage, clock: Clock) {
+  const heading = await readHeading(page)
+  if (!isOldestPeriod(heading, clock.now())) {
+    throw new Error(
+      `Previous period button looked oldest but the heading is not the oldest period (heading: "${heading}", now: ${new Date(clock.now()).toISOString()})`
+    )
+  }
+}
+
+/**
  * 最新の期間（今日を含む期間）を表示する。
  * 前回の実行が終了した期間が Cookie で引き継がれるため、最新の期間が表示されていなければ今月ボタンで戻る。
  *
@@ -343,14 +389,16 @@ async function moveToLatestPeriod(page: CollectorPage, clock: Clock) {
 
 /**
  * 家計簿の画面を開いて最新の期間へ移動し、最古の期間に到達するまで前の期間へ遡りながら各期間を保存する。
- * 前の期間ボタンが無効になるか、ボタンが有効なまま見出しが切り替わらなければ、最古の期間として正常終了する。
- * 見出しが `Loading...` のままなど、最古の期間と判断できない場合は、収集失敗として例外を投げる。
+ * 前の期間ボタンが {@link PERIOD_CHANGE_TIMEOUT_MS} を通して無効のままか、ボタンが有効なまま見出しが切り替わらず、
+ * かつ見出しが最古の期間（開始日が今日の 1 年前）であれば、最古の期間として正常終了する。
+ * 見出しが `Loading...` のままなど、最古の期間と判断できない場合、または最古と判断しても見出しが最古の期間でない場合は、収集失敗として例外を投げる。
  *
  * @param config 設定
  * @param page ページ
  * @param options 出力先と時計
  * @throws 開始時に {@link PERIOD_CHANGE_TIMEOUT_MS} 以内に最新の期間が表示されなかった場合、
- * または遡りの途中で {@link PERIOD_CHANGE_TIMEOUT_MS} 以内に見出しが切り替わらず、最古の期間とも判断できなかった場合
+ * または遡りの途中で {@link PERIOD_CHANGE_TIMEOUT_MS} 以内に見出しが切り替わらず、最古の期間とも判断できなかった場合、
+ * または最古と判断した時点の見出しが最古の期間でなかった場合
  */
 export async function cf(
   config: Config,
@@ -380,7 +428,8 @@ export async function cf(
       element.scrollIntoView()
     })
     await clock.sleep(2000)
-    if (await isPreviousButtonDisabled(page)) {
+    if (await isPreviousButtonDisabledThroughout(page, clock)) {
+      await assertOldestPeriod(page, clock)
       logger.info('Previous period button is disabled. Reached the oldest.')
       break
     }
@@ -396,13 +445,15 @@ export async function cf(
         clock
       ))
     ) {
-      if (await isPreviousButtonDisabled(page)) {
+      if (await isPreviousButtonDisabledThroughout(page, clock)) {
+        await assertOldestPeriod(page, clock)
         logger.info('Previous period button is disabled. Reached the oldest.')
         break
       }
       const current = await readHeading(page)
       const result = judgeAfterTimeout(before, current)
       if (result === 'oldest') {
+        await assertOldestPeriod(page, clock)
         logger.info(
           `Heading did not change within ${PERIOD_CHANGE_TIMEOUT_MS} ms: ${before}. Reached the oldest.`
         )

@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import {
+  isOldestPeriod,
   isPeriodChanged,
   isPeriodContaining,
   judgeAfterTimeout,
@@ -121,5 +122,38 @@ describe('isPeriodContaining', () => {
       isPeriodContaining('2025/11/17', new Date(2025, 11, 10).getTime()),
       false
     )
+  })
+})
+
+describe('isOldestPeriod', () => {
+  const NOW = new Date(2025, 11, 10, 1, 8).getTime()
+
+  it('開始日が基準日の 1 年前の期間は、最古の期間とする', () => {
+    assert.equal(isOldestPeriod('2024/12/10 - 2025/1/14', NOW), true)
+  })
+
+  it('開始日が 1 年前より前の期間は、最古の期間とする', () => {
+    assert.equal(isOldestPeriod('2024/12/9 - 2025/1/14', NOW), true)
+  })
+
+  it('開始日が 1 年前の翌日の期間は、日付のずれを許して最古の期間とする', () => {
+    assert.equal(isOldestPeriod('2024/12/11 - 2025/1/14', NOW), true)
+  })
+
+  it('開始日が 1 年前の翌々日以降の期間は、最古の期間としない', () => {
+    assert.equal(isOldestPeriod('2024/12/12 - 2025/1/14', NOW), false)
+    assert.equal(isOldestPeriod('2025/3/13 - 2025/4/14', NOW), false)
+  })
+
+  it('うるう日が基準日でも、1 年前の翌日までを最古の期間とする', () => {
+    const leapDay = new Date(2028, 1, 29).getTime()
+    assert.equal(isOldestPeriod('2027/3/2 - 2027/4/14', leapDay), true)
+    assert.equal(isOldestPeriod('2027/3/3 - 2027/4/14', leapDay), false)
+  })
+
+  it('見出しが null、Loading...、日付として読めない場合は、最古の期間としない', () => {
+    assert.equal(isOldestPeriod(null, NOW), false)
+    assert.equal(isOldestPeriod('Loading...', NOW), false)
+    assert.equal(isOldestPeriod('abc - def', NOW), false)
   })
 })

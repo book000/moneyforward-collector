@@ -30,6 +30,8 @@ interface FakeBehavior {
   delayReads?: number
   /** ボタンを押した後、見出しが戻らなくなる状態 */
   stuckAfterClick?: 'loading' | 'null'
+  /** 期間の添字が `index` のとき、前の期間ボタンの最初の `count` 回の読み取りだけ無効を返す */
+  disabledReads?: { index: number; count: number }
 }
 
 /** フェイクのページが最初に表示する状態と、今月ボタンの振る舞い。 */
@@ -101,6 +103,7 @@ class FakePage implements CollectorPage {
   private index: number
   private loadingReads: number
   private stuck: 'none' | 'loading' | 'null' = 'none'
+  private remainingDisabledReads: number
 
   constructor(
     private readonly periods: FakePeriod[],
@@ -109,6 +112,7 @@ class FakePage implements CollectorPage {
   ) {
     this.index = start.startIndex ?? 0
     this.loadingReads = start.initialLoadingReads ?? 0
+    this.remainingDisabledReads = behavior.disabledReads?.count ?? 0
   }
 
   private get period() {
@@ -130,6 +134,13 @@ class FakePage implements CollectorPage {
   }
 
   private isPreviousDisabled() {
+    if (
+      this.behavior.disabledReads?.index === this.index &&
+      this.remainingDisabledReads > 0
+    ) {
+      this.remainingDisabledReads--
+      return true
+    }
     return (
       this.behavior.atOldest === 'disabled' &&
       this.index === this.periods.length - 1
@@ -252,10 +263,10 @@ function period(heading: string, content: string): FakePeriod {
 
 const RECENT = period('2025/11/17 - 2025/12/14', '最新')
 const MIDDLE = period('2025/10/20 - 2025/11/16', '中間')
-const OLDEST = period('2025/09/22 - 2025/10/19', '最古')
+const OLDEST = period('2024/12/10 - 2025/10/19', '最古')
 
 const ALL_CSV_FILES = [
-  '20250922 - 20251019.csv',
+  '20241210 - 20251019.csv',
   '20251020 - 20251116.csv',
   '20251117 - 20251214.csv',
 ]
@@ -263,7 +274,7 @@ const ALL_CSV_FILES = [
 const ALL_SCREENSHOTS = [
   '20251117 - 20251214.png',
   '20251020 - 20251116.png',
-  '20250922 - 20251019.png',
+  '20241210 - 20251019.png',
 ]
 
 /**
@@ -593,7 +604,7 @@ describe('cf', () => {
     await assert.rejects(
       cf(CONFIG, page, { dataDir, clock: createVirtualClock(NOW) }),
       {
-        message: `Latest period was not displayed within 30000 ms (heading: "2025/09/22 - 2025/10/19", now: ${new Date(NOW + 3000 + 30_000).toISOString()})`,
+        message: `Latest period was not displayed within 30000 ms (heading: "2024/12/10 - 2025/10/19", now: ${new Date(NOW + 3000 + 30_000).toISOString()})`,
       }
     )
     assert.equal(page.todayClickCount, 1)
@@ -622,6 +633,73 @@ describe('cf', () => {
     const { page } = await collectAll(t, { atOldest: 'disabled' })
 
     assert.equal(page.clickCount, 2)
+  })
+
+  it('前の期間ボタンが一時的に無効でも、最古の期間と判定せず遡りを続ける', async (t) => {
+    const records = mockLogger(t)
+    const dataDir = createTempDir(t)
+    mkdirs(dataDir)
+    const page = new FakePage([RECENT, MIDDLE, OLDEST], {
+      atOldest: 'disabled',
+      disabledReads: { index: 1, count: 3 },
+    })
+
+    await cf(CONFIG, page, { dataDir, clock: createVirtualClock(NOW) })
+
+    assert.deepEqual(page.screenshotNames, ALL_SCREENSHOTS)
+    assert.deepEqual(
+      records.filter((record) => record.level === 'warn'),
+      [
+        {
+          level: 'warn',
+          message:
+            'Previous period button was disabled temporarily and became enabled again (heading: "2025/10/20 - 2025/11/16")',
+        },
+      ]
+    )
+  })
+
+  it('前の期間ボタンが無効のまま続いても、見出しが最古の期間でなければ、例外を投げる', async (t) => {
+    mockLogger(t)
+    const dataDir = createTempDir(t)
+    mkdirs(dataDir)
+    const page = new FakePage([RECENT, MIDDLE], { atOldest: 'disabled' })
+
+    await assert.rejects(
+      cf(CONFIG, page, { dataDir, clock: createVirtualClock(NOW) }),
+      {
+        message: `Previous period button looked oldest but the heading is not the oldest period (heading: "2025/10/20 - 2025/11/16", now: ${new Date(NOW + 52_000).toISOString()})`,
+      }
+    )
+  })
+
+  it('ボタンが有効のまま見出しが変わらなくても、見出しが最古の期間でなければ、例外を投げる', async (t) => {
+    mockLogger(t)
+    const dataDir = createTempDir(t)
+    mkdirs(dataDir)
+    const page = new FakePage([RECENT, MIDDLE], { atOldest: 'enabled' })
+
+    await assert.rejects(
+      cf(CONFIG, page, { dataDir, clock: createVirtualClock(NOW) }),
+      {
+        message: `Previous period button looked oldest but the heading is not the oldest period (heading: "2025/10/20 - 2025/11/16", now: ${new Date(NOW + 52_000).toISOString()})`,
+      }
+    )
+  })
+
+  it('ボタンが有効な期間では確認のために待たず、最古の期間でだけ 30 秒待つ', async (t) => {
+    mockLogger(t)
+    const dataDir = createTempDir(t)
+    mkdirs(dataDir)
+    const page = new FakePage([RECENT, MIDDLE, OLDEST], {
+      atOldest: 'disabled',
+    })
+    const clock = createVirtualClock(NOW)
+
+    await cf(CONFIG, page, { dataDir, clock })
+
+    // 開始時 3000 + 保存後 7000 × 3 + 切り替え後 5000 × 2 + 最古での確認 30000
+    assert.equal(clock.now() - NOW, 64_000)
   })
 
   it('見出しが Loading... のまま切り替わらなければ、収集失敗として例外を投げる', async (t) => {
