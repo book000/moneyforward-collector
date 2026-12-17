@@ -54,6 +54,29 @@ export function isPeriodContaining(
 }
 
 /**
+ * 見出しの期間が、最古の期間（開始日が基準日の 1 年前）かを返す。
+ * サイトとプロセスの日付のずれを許すため、開始日が 1 年前の翌日以前なら最古とみなす。
+ * 日付はプロセスのローカルタイムゾーンで読む。
+ *
+ * @param heading 期間の見出し
+ * @param now 基準の時刻（ミリ秒）
+ * @returns 最古の期間なら true。見出しが `null`、`Loading...`、日付として読めない場合は false
+ */
+export function isOldestPeriod(heading: string | null, now: number): boolean {
+  const start = new Date(heading?.split(' - ', 1)[0] ?? NaN)
+  if (Number.isNaN(start.getTime())) {
+    return false
+  }
+  const today = new Date(now)
+  const limit = new Date(
+    today.getFullYear() - 1,
+    today.getMonth(),
+    today.getDate() + 1
+  )
+  return start.getTime() <= limit.getTime()
+}
+
+/**
  * 切り替え待ちがタイムアウトした後に、現在の見出しから状態を判定する。
  * 見出しの比較は前後の空白を除いて行う。
  *
