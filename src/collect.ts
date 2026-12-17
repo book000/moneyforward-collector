@@ -280,6 +280,42 @@ async function isPreviousButtonDisabled(page: CollectorPage) {
 }
 
 /**
+ * プレミアムモーダルが開いているかを返す。
+ * 1 年より前の期間を表示すると、前の期間ボタンは無効にならず、このモーダルが開いてボタンを覆う。
+ *
+ * @param page ページ
+ * @returns 開いていれば true。モーダルの要素がなければ false
+ */
+async function isPremiumModalOpen(page: CollectorPage) {
+  const modal = await page.$('#js-premium-modal')
+  return (
+    (await modal?.evaluate(
+      (element: { classList: { contains(token: string): boolean } }) =>
+        element.classList.contains('in')
+    )) ?? false
+  )
+}
+
+/**
+ * 最古の期間に到達した理由を返す。ボタンが無効なら、モーダルが開いていても `button-disabled` を優先する。
+ *
+ * @param page ページ
+ * @returns 到達した理由。到達していなければ null
+ */
+async function isOldestReached(page: CollectorPage) {
+  if (await isPreviousButtonDisabled(page)) {
+    return 'button-disabled'
+  }
+  return (await isPremiumModalOpen(page)) ? 'premium-modal' : null
+}
+
+/** {@link isOldestReached} の理由ごとのログ。 */
+const OLDEST_REACHED_LOGS = {
+  'button-disabled': 'Previous period button is disabled. Reached the oldest.',
+  'premium-modal': 'Premium modal is open. Reached the oldest.',
+} as const
+
+/**
  * 期間の見出しを読み取る。
  *
  * @param page ページ
@@ -343,7 +379,7 @@ async function moveToLatestPeriod(page: CollectorPage, clock: Clock) {
 
 /**
  * 家計簿の画面を開いて最新の期間へ移動し、最古の期間に到達するまで前の期間へ遡りながら各期間を保存する。
- * 前の期間ボタンが無効になるか、ボタンが有効なまま見出しが切り替わらなければ、最古の期間として正常終了する。
+ * 前の期間ボタンが無効になるか、プレミアムモーダルが開くか、ボタンが有効なまま見出しが切り替わらなければ、最古の期間として正常終了する。
  * 見出しが `Loading...` のままなど、最古の期間と判断できない場合は、収集失敗として例外を投げる。
  *
  * @param config 設定
@@ -380,8 +416,9 @@ export async function cf(
       element.scrollIntoView()
     })
     await clock.sleep(2000)
-    if (await isPreviousButtonDisabled(page)) {
-      logger.info('Previous period button is disabled. Reached the oldest.')
+    const reachedBeforeClick = await isOldestReached(page)
+    if (reachedBeforeClick) {
+      logger.info(OLDEST_REACHED_LOGS[reachedBeforeClick])
       break
     }
     await page
@@ -396,8 +433,9 @@ export async function cf(
         clock
       ))
     ) {
-      if (await isPreviousButtonDisabled(page)) {
-        logger.info('Previous period button is disabled. Reached the oldest.')
+      const reachedAfterClick = await isOldestReached(page)
+      if (reachedAfterClick) {
+        logger.info(OLDEST_REACHED_LOGS[reachedAfterClick])
         break
       }
       const current = await readHeading(page)
