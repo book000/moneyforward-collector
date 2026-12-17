@@ -186,8 +186,8 @@ importers:
   .:
     dependencies:
       '@book000/node-utils':
-        specifier: 1.27.20
-        version: 1.27.20
+        specifier: 1.27.21
+        version: 1.27.21
       csv-parse:
         specifier: 7.0.3
         version: 7.0.3
@@ -211,8 +211,8 @@ importers:
         specifier: 9.1.0
         version: 9.1.0
       prettier:
-        specifier: 3.10.2
-        version: 3.10.2
+        specifier: 3.10.3
+        version: 3.10.3
       tsx:
         specifier: 4.23.16
         version: 4.23.16
@@ -227,8 +227,8 @@ packages:
     peerDependencies:
       eslint: ^10.4.0
 
-  '@book000/node-utils@1.27.20':
-    resolution: {integrity: sha512-1wOMu2nvm4nOl7t4r9psdywbtOQ5avvdtN7sa6++uSmERSLH7QlIsLen9no/eZRpZBzaxhaoTK9Q6jgYw4SzvA==}
+  '@book000/node-utils@1.27.21':
+    resolution: {integrity: sha512-aoro5+dsQEI/RsdHvgUD+z83Kv3MD487MhrzZTY3yzHDxu4xV7h1L2Zmx6tJ+ORayV2Si2bWS94ZP2HI1YNmEA==}
 
   '@cacheable/memory@2.2.0':
     resolution: {integrity: sha512-CTLKqLItRCEixEAewD3/j9DB3/o96gpTPD4eJ1v+DGOlxZRZncRQkGYqqnAGCscYd6RNeXfGeiuCphsPtqyIfQ==}
@@ -1394,8 +1394,8 @@ packages:
     resolution: {integrity: sha512-vkcDPrRZo1QZLbn5RLGPpg/WmIQ65qoWWhcGKf/b5eplkkarX0m9z8ppCat4mlOqUsWpyNuYgO3VRyrYHSzX5g==}
     engines: {node: '>= 0.8.0'}
 
-  prettier@3.10.2:
-    resolution: {integrity: sha512-VQGIFOC0JNYLvfT57+Tre9wvgpc1Njx0JcnTDwRD6IFQGPTfPMghvi2A7gSwa/I0emKTK4KpBIN4mWYHyCDNDQ==}
+  prettier@3.10.3:
+    resolution: {integrity: sha512-BTnIlluKDaNehpeqxmLdnGWzqQymkp9A7bk0oPcKBeXaTGreVa0Kc/Wmu/T1baKNCbxvDPBVCaRP4ZGCfL16QA==}
     engines: {node: '>=14'}
     hasBin: true
 
@@ -1645,7 +1645,7 @@ snapshots:
       - ts-declaration-location
       - typescript
 
-  '@book000/node-utils@1.27.20':
+  '@book000/node-utils@1.27.21':
     dependencies:
       '@sentry/node': 11.27.0
       cycle: 1.0.3
@@ -2784,7 +2784,7 @@ snapshots:
 
   prelude-ls@1.2.1: {}
 
-  prettier@3.10.2: {}
+  prettier@3.10.3: {}
 
   punycode@2.3.1: {}
 
