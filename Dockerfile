@@ -5,7 +5,7 @@ FROM ghcr.io/pnpm/pnpm:12.28.0-alpine AS pnpm
 # pnpm は corepack を使わず、公式イメージ (pnpm ステージ) からコピーする
 # バージョンはプロジェクトの .node-version に合わせてパッチバージョンまで固定する
 # builder と prod-deps もこのステージから派生させ、runner にコピーする Node.js と同じ版でビルドする
-FROM node:26.15.0-alpine AS node24
+FROM node:26.15.1-alpine AS node24
 
 # ビルドと本番依存のインストールに共通の土台（pnpm と lockfile だけを持つ）
 FROM node24 AS base
