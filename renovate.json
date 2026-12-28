@@ -1,3 +1,23 @@
 {
-  "extends": ["github>book000/templates//renovate/base-public"]
+  "extends": ["github>book000/templates//renovate/base-public"],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "ghcr.io provides no release timestamps, so Renovate never updates the pnpm image tag under stabilityDays. Track it through the npm pnpm release instead",
+      "managerFilePatterns": ["/(^|/)Dockerfile$/"],
+      "matchStrings": [
+        "FROM ghcr\\.io/pnpm/pnpm:(?<currentValue>\\d+\\.\\d+\\.\\d+)-alpine"
+      ],
+      "depNameTemplate": "pnpm",
+      "datasourceTemplate": "npm",
+      "versioningTemplate": "semver"
+    }
+  ],
+  "packageRules": [
+    {
+      "matchManagers": ["dockerfile"],
+      "matchPackageNames": ["ghcr.io/pnpm/pnpm"],
+      "enabled": false
+    }
+  ]
 }
