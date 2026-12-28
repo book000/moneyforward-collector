@@ -186,8 +186,8 @@ importers:
   .:
     dependencies:
       '@book000/node-utils':
-        specifier: 1.27.28
-        version: 1.27.28
+        specifier: 1.27.30
+        version: 1.27.30
       csv-parse:
         specifier: 7.0.3
         version: 7.0.3
@@ -227,8 +227,8 @@ packages:
     peerDependencies:
       eslint: ^10.4.0
 
-  '@book000/node-utils@1.27.28':
-    resolution: {integrity: sha512-ZWC64hfSAZSlhjQBoOxdAzHR2t+Zzrm6WfxYd9yQvSm2+llnnyoIF7NFMDYNrcPCWtM5KjMDuTaPfpHMr8QD8g==}
+  '@book000/node-utils@1.27.30':
+    resolution: {integrity: sha512-HtnbARUvO/MEOyhe2L+tUlVSxf5tC6jLDm2heE/um8PGVXQjlfapKvOqXilkoXLqDHODlrhhNCVO4o5cXsACvg==}
 
   '@cacheable/memory@2.2.2':
     resolution: {integrity: sha512-3hVfIqv0zB6W6TmFQS/O5qJY5G/PHpIFWn97VJso4m/GhjQra3X5Pwr7ST1e2QH5I0XBVCY55IK4ZvaP/HO1qw==}
@@ -1650,7 +1650,7 @@ snapshots:
       - ts-declaration-location
       - typescript
 
-  '@book000/node-utils@1.27.28':
+  '@book000/node-utils@1.27.30':
     dependencies:
       '@sentry/node': 11.29.0
       cycle: 1.0.3
