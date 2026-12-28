@@ -1,4 +1,4 @@
-FROM ghcr.io/pnpm/pnpm:12.28.0-alpine AS pnpm
+FROM ghcr.io/pnpm/pnpm:12.31.0-alpine AS pnpm
 
 # Node.js のバイナリを取得するためのステージ
 # zenika/alpine-chrome のベースに含まれる Node.js は古く、pnpm が必要とする node:sqlite (Node.js 22.5+) に対応しないため、node イメージの Node.js で置き換える
